@@ -37,6 +37,12 @@ struct GameOptions {
     std::filesystem::path recordDirectory;
 };
 
+enum class StereoMode {
+    Off = 0,
+    SideBySide = 1,
+    Anaglyph = 2
+};
+
 class Game {
 public:
     explicit Game(const GameOptions& options = GameOptions{});
@@ -121,9 +127,11 @@ private:
 
     bool alignmentAssist_ = true;
     bool showDebug_ = false;
-    bool stereo_ = false;
+    StereoMode stereoMode_ = StereoMode::Off;
+    RenderSettings renderSettings_;
     bool docked_ = false;
     float dockedSeconds_ = 0.0f;
+    float dockingContactSpeed_ = -1.0f;
     float winDelaySeconds_ = -1.0f;
     float damageFlash_ = 0.0f;
     float lastLockToneStep_ = 0.0f;

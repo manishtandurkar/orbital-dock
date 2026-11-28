@@ -115,35 +115,38 @@ void PostProcess::beginScene(const glm::ivec2& framebufferSize)
     glBindFramebuffer(GL_FRAMEBUFFER, multisampleFramebuffer_);
 }
 
-void PostProcess::endScene()
+void PostProcess::endScene(const PostProcessOptions& options)
 {
     glBindFramebuffer(GL_READ_FRAMEBUFFER, multisampleFramebuffer_);
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER, resolveFramebuffer_);
     glBlitFramebuffer(0, 0, size_.x, size_.y, 0, 0, size_.x, size_.y, GL_COLOR_BUFFER_BIT, GL_NEAREST);
 
+    glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
     glDisable(GL_DEPTH_TEST);
     glDisable(GL_BLEND);
     glDisable(GL_CULL_FACE);
     glBindVertexArray(emptyVertexArray_);
 
-    glViewport(0, 0, bloomSize_.x, bloomSize_.y);
-    glBindFramebuffer(GL_FRAMEBUFFER, bloomFramebuffers_[0]);
-    extractShader_.use();
-    extractShader_.setInt("uScene", 0);
-    extractShader_.setFloat("uThreshold", kBloomThreshold);
-    glActiveTexture(GL_TEXTURE0);
-    glBindTexture(GL_TEXTURE_2D, resolveColor_);
-    drawFullscreen();
-
-    blurShader_.use();
-    blurShader_.setInt("uImage", 0);
-    for (int pass = 0; pass < kBlurPasses * 2; ++pass) {
-        const int source = pass % 2;
-        const int target = 1 - source;
-        glBindFramebuffer(GL_FRAMEBUFFER, bloomFramebuffers_[target]);
-        blurShader_.setVec2("uDirection", source == 0 ? glm::vec2(1.0f, 0.0f) : glm::vec2(0.0f, 1.0f));
-        glBindTexture(GL_TEXTURE_2D, bloomColors_[source]);
+    if (options.bloomEnabled) {
+        glViewport(0, 0, bloomSize_.x, bloomSize_.y);
+        glBindFramebuffer(GL_FRAMEBUFFER, bloomFramebuffers_[0]);
+        extractShader_.use();
+        extractShader_.setInt("uScene", 0);
+        extractShader_.setFloat("uThreshold", kBloomThreshold);
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D, resolveColor_);
         drawFullscreen();
+
+        blurShader_.use();
+        blurShader_.setInt("uImage", 0);
+        for (int pass = 0; pass < kBlurPasses * 2; ++pass) {
+            const int source = pass % 2;
+            const int target = 1 - source;
+            glBindFramebuffer(GL_FRAMEBUFFER, bloomFramebuffers_[target]);
+            blurShader_.setVec2("uDirection", source == 0 ? glm::vec2(1.0f, 0.0f) : glm::vec2(0.0f, 1.0f));
+            glBindTexture(GL_TEXTURE_2D, bloomColors_[source]);
+            drawFullscreen();
+        }
     }
 
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
@@ -152,8 +155,9 @@ void PostProcess::endScene()
     compositeShader_.setInt("uScene", 0);
     compositeShader_.setInt("uBloom", 1);
     compositeShader_.setFloat("uExposure", kExposure);
-    compositeShader_.setFloat("uBloomStrength", kBloomStrength);
+    compositeShader_.setFloat("uBloomStrength", options.bloomEnabled ? kBloomStrength : 0.0f);
     compositeShader_.setFloat("uVignetteStrength", kVignetteStrength);
+    compositeShader_.setBool("uVrDistortion", options.vrDistortion);
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, resolveColor_);
     glActiveTexture(GL_TEXTURE1);

@@ -6,10 +6,17 @@
 #include <glm/vec2.hpp>
 
 #include <string>
+#include <vector>
 
 struct ScreenMarker {
     bool visible = false;
     glm::vec2 position{0.0f};
+};
+
+struct RadarBlip {
+    glm::vec2 offset{0.0f};
+    bool isStation = false;
+    bool isClosing = false;
 };
 
 struct HudData {
@@ -31,6 +38,7 @@ struct HudData {
     glm::vec2 navigationArrowDirection{0.0f, -1.0f};
     bool precisionThrust = false;
     bool stereo = false;
+    std::string stereoLabel = "Off";
     bool paused = false;
     bool leavingMissionArea = false;
     float lifeSupportSeconds = 0.0f;
@@ -44,6 +52,7 @@ struct HudData {
     bool showDebug = false;
     float framesPerSecond = 0.0f;
     int pointLightCount = 0;
+    std::vector<RadarBlip> radarBlips;
 };
 
 class Hud {
@@ -55,6 +64,7 @@ private:
     void drawDockingPanel(const HudData& data) const;
     void drawDockingMarkers(const HudData& data) const;
     void drawNavigation(const HudData& data) const;
+    void drawRadar(const HudData& data) const;
     void drawEvaPanel(const HudData& data) const;
     void drawDamageFlash(const HudData& data) const;
     void drawBanner(const HudData& data) const;

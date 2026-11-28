@@ -1,5 +1,6 @@
 #include "ui/SceneGraphPanel.h"
 
+#include "render/Renderer.h"
 #include "scene/SceneNode.h"
 
 #include <glm/gtc/quaternion.hpp>
@@ -53,4 +54,28 @@ void SceneGraphPanel::drawNode(const SceneNode& node) const
         drawNode(*child);
     }
     ImGui::TreePop();
+}
+
+void SceneGraphPanel::drawGraphicsControls(RenderSettings& settings, int& stereoModeIndex) const
+{
+    const ImVec2 display = ImGui::GetIO().DisplaySize;
+    ImGui::SetNextWindowPos(ImVec2(16.0f, display.y * 0.5f), ImGuiCond_Always, ImVec2(0.0f, 0.5f));
+    ImGui::SetNextWindowBgAlpha(0.75f);
+    ImGui::Begin("Graphics Pipeline (F1)", nullptr,
+        ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_AlwaysAutoResize
+            | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing);
+    ImGui::TextColored(ImVec4(0.45f, 0.85f, 1.0f, 1.0f), "Live Shader & VR Controls");
+    ImGui::Checkbox("Wireframe Mesh", &settings.wireframe);
+    ImGui::Checkbox("Sun Shadow Map (2048 PCF)", &settings.shadowsEnabled);
+    ImGui::Checkbox("HDR Bloom & Tone Map", &settings.bloomEnabled);
+    ImGui::Checkbox("Sun Directional Light", &settings.sunLightEnabled);
+    ImGui::Checkbox("Point Lights (Beacons/Arc)", &settings.pointLightsEnabled);
+    ImGui::Separator();
+    const char* stereoModes[] = {"Off", "VR Side-by-Side", "Red-Cyan Anaglyph"};
+    ImGui::SetNextItemWidth(170.0f);
+    ImGui::Combo("Stereo (F3)", &stereoModeIndex, stereoModes, 3);
+    if (stereoModeIndex == 1) {
+        ImGui::Checkbox("VR Lens Distortion", &settings.vrDistortion);
+    }
+    ImGui::End();
 }

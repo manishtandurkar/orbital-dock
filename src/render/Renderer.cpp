@@ -90,12 +90,25 @@ void Renderer::clear(const glm::ivec2& framebufferSize)
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 }
 
-void Renderer::beginView(const Camera& camera, const glm::ivec2& viewportOrigin, const glm::ivec2& viewportSize, const Lighting& lighting)
+void Renderer::clearDepth()
+{
+    glClear(GL_DEPTH_BUFFER_BIT);
+}
+
+void Renderer::setColorMask(bool red, bool green, bool blue, bool alpha)
+{
+    glColorMask(red ? GL_TRUE : GL_FALSE, green ? GL_TRUE : GL_FALSE, blue ? GL_TRUE : GL_FALSE,
+        alpha ? GL_TRUE : GL_FALSE);
+}
+
+void Renderer::beginView(const Camera& camera, const glm::ivec2& viewportOrigin, const glm::ivec2& viewportSize,
+    const Lighting& lighting, const RenderSettings& settings)
 {
     glViewport(viewportOrigin.x, viewportOrigin.y, viewportSize.x, viewportSize.y);
     glEnable(GL_DEPTH_TEST);
     glDepthFunc(GL_LESS);
     glEnable(GL_CULL_FACE);
+    glPolygonMode(GL_FRONT_AND_BACK, settings.wireframe ? GL_LINE : GL_FILL);
 
     viewportHeight_ = static_cast<float>(viewportSize.y);
     view_ = camera.viewMatrix();
@@ -105,7 +118,7 @@ void Renderer::beginView(const Camera& camera, const glm::ivec2& viewportOrigin,
     litShader_.setMat4("uViewProjection", projection_ * view_);
     litShader_.setVec3("uViewPosition", camera.position());
     litShader_.setMat4("uLightSpace", shadowMap_.lightSpaceMatrix());
-    litShader_.setBool("uShadowsEnabled", shadowsReady_);
+    litShader_.setBool("uShadowsEnabled", shadowsReady_ && settings.shadowsEnabled);
     shadowMap_.bindTexture(kShadowTextureUnit);
     glActiveTexture(GL_TEXTURE0);
     applyLighting(lighting);
@@ -198,6 +211,7 @@ void Renderer::drawParticles(ParticleSystem& particles)
 
 void Renderer::endView()
 {
+    glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
     drawDebugLines();
     drawSkybox();
     gldebug::checkErrors("Renderer::endView");

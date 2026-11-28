@@ -23,6 +23,15 @@ struct DrawStyle {
     glm::vec3 rimColor{0.4f, 0.65f, 1.0f};
 };
 
+struct RenderSettings {
+    bool wireframe = false;
+    bool shadowsEnabled = true;
+    bool bloomEnabled = true;
+    bool sunLightEnabled = true;
+    bool pointLightsEnabled = true;
+    bool vrDistortion = true;
+};
+
 class Renderer {
 public:
     Renderer();
@@ -31,7 +40,10 @@ public:
     void drawModelShadow(const Model& model, const glm::mat4& world);
     void endShadowPass();
     void clear(const glm::ivec2& framebufferSize);
-    void beginView(const Camera& camera, const glm::ivec2& viewportOrigin, const glm::ivec2& viewportSize, const Lighting& lighting);
+    void clearDepth();
+    void setColorMask(bool red, bool green, bool blue, bool alpha);
+    void beginView(const Camera& camera, const glm::ivec2& viewportOrigin, const glm::ivec2& viewportSize,
+        const Lighting& lighting, const RenderSettings& settings = {});
     void drawModel(const Model& model, const glm::mat4& world, const DrawStyle& style = {});
     void drawMesh(const Mesh& mesh, const glm::mat4& world, const glm::vec3& color, const DrawStyle& style = {});
     void drawParticles(ParticleSystem& particles);

@@ -6,6 +6,11 @@
 
 #include <array>
 
+struct PostProcessOptions {
+    bool bloomEnabled = true;
+    bool vrDistortion = false;
+};
+
 class PostProcess {
 public:
     PostProcess();
@@ -15,7 +20,7 @@ public:
     PostProcess& operator=(const PostProcess&) = delete;
 
     void beginScene(const glm::ivec2& framebufferSize);
-    void endScene();
+    void endScene(const PostProcessOptions& options = {});
 
 private:
     void createTargets(const glm::ivec2& size);

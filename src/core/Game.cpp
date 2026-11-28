@@ -227,15 +227,18 @@ void Game::handleGlobalInput()
             }
         }
     }
-    if (input_.wasKeyPressed(GLFW_KEY_F1)) {
+    if (input_.wasKeyPressed(GLFW_KEY_F1) || input_.wasKeyPressed(GLFW_KEY_1)) {
         showDebug_ = !showDebug_;
     }
-    if (input_.wasKeyPressed(GLFW_KEY_F11)) {
+    if (input_.wasKeyPressed(GLFW_KEY_F11) || input_.wasKeyPressed(GLFW_KEY_5)) {
         window_.toggleFullscreen();
         input_.resetMouseDelta();
     }
-    if (input_.wasKeyPressed(GLFW_KEY_F3)) {
-        stereo_ = !stereo_;
+    if (input_.wasKeyPressed(GLFW_KEY_F3) || input_.wasKeyPressed(GLFW_KEY_3)) {
+        const int next = (static_cast<int>(stereoMode_) + 1) % 3;
+        stereoMode_ = static_cast<StereoMode>(next);
+        const char* labels[] = {"Stereo: Off", "VR Mode: Side-by-Side", "3D Mode: Red-Cyan Anaglyph"};
+        showBanner(labels[next], 2.0f);
     }
     if (stateMachine_.isPaused() || !isPlayableState()) {
         return;
@@ -246,10 +249,12 @@ void Game::handleGlobalInput()
     if (input_.wasKeyPressed(GLFW_KEY_V) && stateMachine_.current() != GameState::Eva) {
         chaseCamera_.toggleView();
     }
-    if (showDebug_ && input_.wasKeyPressed(GLFW_KEY_F2) && stateMachine_.current() != GameState::Eva && !docked_) {
+    if (showDebug_ && (input_.wasKeyPressed(GLFW_KEY_F2) || input_.wasKeyPressed(GLFW_KEY_2))
+        && stateMachine_.current() != GameState::Eva && !docked_) {
         placePodOnDockingApproach();
     }
-    if (showDebug_ && input_.wasKeyPressed(GLFW_KEY_F4) && stateMachine_.current() != GameState::Eva && !docked_) {
+    if (showDebug_ && (input_.wasKeyPressed(GLFW_KEY_F4) || input_.wasKeyPressed(GLFW_KEY_4))
+        && stateMachine_.current() != GameState::Eva && !docked_) {
         ImpactEvent simulated;
         simulated.point = pod_->position() + pod_->forward() * Pod::kCollisionRadius;
         simulated.impactSpeed = 10.0f;
@@ -322,6 +327,7 @@ void Game::resetMission()
     chaseCamera_.snapTo(pod_->position(), pod_->orientation());
     docked_ = false;
     dockedSeconds_ = 0.0f;
+    dockingContactSpeed_ = -1.0f;
     winDelaySeconds_ = -1.0f;
     damageFlash_ = 0.0f;
     panelSparkCooldown_ = 0.0f;
@@ -425,7 +431,7 @@ void Game::updateCursorCapture()
     if (demo_) {
         return;
     }
-    const bool capture = isPlayableState() && !stateMachine_.isPaused();
+    const bool capture = isPlayableState() && !stateMachine_.isPaused() && !showDebug_;
     if (capture != window_.isCursorCaptured()) {
         window_.setCursorCaptured(capture);
         input_.resetMouseDelta();
@@ -557,6 +563,7 @@ void Game::dockPod()
 {
     docked_ = true;
     dockedSeconds_ = 0.0f;
+    dockingContactSpeed_ = dockingStatus_.relativeSpeed;
     pod_->setDocked(true);
     pod_->node().reparentTo(station_->dockingPort(), true);
     pod_->node().setLocalTransform(station_->dockedPodLocalTransform());
@@ -649,19 +656,25 @@ void Game::applyMenuAction(MenuAction action)
 Lighting Game::buildLighting() const
 {
     Lighting lighting;
-    station_->appendLights(lighting.pointLights);
-    const GameState state = stateMachine_.current();
-    if (state == GameState::Flight || state == GameState::Docking) {
-        lighting.pointLights.push_back({pod_->worldPosition() + pod_->forward() * 4.0f, {0.9f, 0.95f, 1.0f}, 1.2f, 45.0f});
+    if (!renderSettings_.sunLightEnabled) {
+        lighting.sun.intensity = 0.0f;
+        lighting.fillColor = glm::vec3(0.0f);
     }
-    if (state == GameState::Eva && eva_.isRepairing()) {
-        const glm::vec3 tip = glm::vec3(eva_.toolWorldMatrix(station_->deck(), timer_.elapsedSeconds())
-            * glm::vec4(0.0f, 0.0f, -0.35f, 1.0f));
-        const float flicker = 0.6f + 0.4f * static_cast<float>(std::sin(timer_.elapsedSeconds() * 53.0));
-        lighting.pointLights.push_back({tip, {0.5f, 0.75f, 1.0f}, 5.0f * flicker, 6.0f});
-    }
-    if (static_cast<int>(lighting.pointLights.size()) > Lighting::kMaxPointLights) {
-        lighting.pointLights.resize(Lighting::kMaxPointLights);
+    if (renderSettings_.pointLightsEnabled) {
+        station_->appendLights(lighting.pointLights);
+        const GameState state = stateMachine_.current();
+        if (state == GameState::Flight || state == GameState::Docking) {
+            lighting.pointLights.push_back({pod_->worldPosition() + pod_->forward() * 4.0f, {0.9f, 0.95f, 1.0f}, 1.2f, 45.0f});
+        }
+        if (state == GameState::Eva && eva_.isRepairing()) {
+            const glm::vec3 tip = glm::vec3(eva_.toolWorldMatrix(station_->deck(), timer_.elapsedSeconds())
+                * glm::vec4(0.0f, 0.0f, -0.35f, 1.0f));
+            const float flicker = 0.6f + 0.4f * static_cast<float>(std::sin(timer_.elapsedSeconds() * 53.0));
+            lighting.pointLights.push_back({tip, {0.5f, 0.75f, 1.0f}, 5.0f * flicker, 6.0f});
+        }
+        if (static_cast<int>(lighting.pointLights.size()) > Lighting::kMaxPointLights) {
+            lighting.pointLights.resize(Lighting::kMaxPointLights);
+        }
     }
     return lighting;
 }
@@ -669,7 +682,7 @@ Lighting Game::buildLighting() const
 void Game::render()
 {
     camera_.setAspectRatio(window_.aspectRatio());
-    if (stereo_) {
+    if (stereoMode_ == StereoMode::SideBySide) {
         camera_.setAspectRatio(window_.aspectRatio() * 0.5f);
     }
     renderScene();
@@ -682,13 +695,15 @@ void Game::renderScene()
     lastPointLightCount_ = static_cast<int>(lighting.pointLights.size());
     queueGuideLines();
 
-    renderShadows(lighting);
+    if (renderSettings_.shadowsEnabled) {
+        renderShadows(lighting);
+    }
     const glm::ivec2 framebuffer = window_.framebufferSize();
     postProcess_->beginScene(framebuffer);
     renderer_->clear(framebuffer);
-    if (!stereo_) {
+    if (stereoMode_ == StereoMode::Off) {
         renderView(camera_, glm::ivec2(0), framebuffer, lighting);
-    } else {
+    } else if (stereoMode_ == StereoMode::SideBySide) {
         const glm::ivec2 eyeSize(framebuffer.x / 2, framebuffer.y);
         const float separation = stateMachine_.current() == GameState::Eva ? kEvaEyeSeparation : kFlightEyeSeparation;
         for (int eye = 0; eye < 2; ++eye) {
@@ -698,9 +713,27 @@ void Game::renderScene()
             eyeCamera.setPosition(camera_.position() + camera_.right() * side * separation);
             renderView(eyeCamera, glm::ivec2(eye * eyeSize.x, 0), eyeSize, lighting);
         }
+    } else {
+        const float separation = stateMachine_.current() == GameState::Eva ? kEvaEyeSeparation : kFlightEyeSeparation;
+        for (int eye = 0; eye < 2; ++eye) {
+            const float side = eye == 0 ? -0.5f : 0.5f;
+            Camera eyeCamera = camera_;
+            eyeCamera.setPosition(camera_.position() + camera_.right() * side * separation);
+            if (eye == 0) {
+                renderer_->setColorMask(true, false, false, true);
+            } else {
+                renderer_->clearDepth();
+                renderer_->setColorMask(false, true, true, false);
+            }
+            renderView(eyeCamera, glm::ivec2(0), framebuffer, lighting);
+        }
+        renderer_->setColorMask(true, true, true, true);
     }
     renderer_->clearDebugLines();
-    postProcess_->endScene();
+    PostProcessOptions postOptions;
+    postOptions.bloomEnabled = renderSettings_.bloomEnabled;
+    postOptions.vrDistortion = stereoMode_ == StereoMode::SideBySide && renderSettings_.vrDistortion;
+    postProcess_->endScene(postOptions);
 }
 
 void Game::renderShadows(const Lighting& lighting)
@@ -737,7 +770,7 @@ void Game::queueGuideLines()
 
 void Game::renderView(const Camera& camera, const glm::ivec2& viewportOrigin, const glm::ivec2& viewportSize, const Lighting& lighting)
 {
-    renderer_->beginView(camera, viewportOrigin, viewportSize, lighting);
+    renderer_->beginView(camera, viewportOrigin, viewportSize, lighting, renderSettings_);
     world_.visit([this](const SceneNode& node, const glm::mat4& worldMatrix) {
         if (node.model() != nullptr) {
             renderer_->drawModel(*node.model(), worldMatrix, node.drawStyle());
@@ -829,6 +862,40 @@ HudData Game::buildHudData() const
     data.showDebug = showDebug_;
     data.framesPerSecond = timer_.framesPerSecond();
     data.pointLightCount = lastPointLightCount_;
+
+    if (data.state == GameState::Flight || data.state == GameState::Docking) {
+        constexpr float kRadarRange = 250.0f;
+        const glm::vec3 podPos = pod_->worldPosition();
+        const glm::vec3 right = pod_->right();
+        const glm::vec3 forward = pod_->forward();
+        auto toRadar = [&](const glm::vec3& targetPos, bool clampEdge) {
+            const glm::vec3 delta = targetPos - podPos;
+            glm::vec2 rel(glm::dot(delta, right), glm::dot(delta, forward));
+            rel /= kRadarRange;
+            const float len = glm::length(rel);
+            if (len > 1.0f && clampEdge) {
+                rel /= len;
+            }
+            return std::pair<glm::vec2, bool>{rel, len <= 1.0f};
+        };
+        const auto [stationOffset, inRange] = toRadar(station_->dockingTargetWorld(), true);
+        (void)inRange;
+        data.radarBlips.push_back({stationOffset, true, false});
+        for (const Debris& piece : debris_->pieces()) {
+            if (!piece.isActive()) {
+                continue;
+            }
+            const auto [offset, inside] = toRadar(piece.position(), false);
+            if (!inside) {
+                continue;
+            }
+            const glm::vec3 toPod = podPos - piece.position();
+            const float dist = glm::length(toPod);
+            const glm::vec3 relVel = piece.velocity() - pod_->velocity();
+            const bool closing = dist < 90.0f && dist > 1e-3f && glm::dot(relVel, toPod / dist) > 2.5f;
+            data.radarBlips.push_back({offset, false, closing});
+        }
+    }
     return data;
 }
 
@@ -850,13 +917,16 @@ void Game::renderUi()
         summary.hullFraction = pod_->hullFraction();
         summary.impacts = mission_.impactCount();
         summary.lifeSupportLeftSeconds = mission_.lifeSupportSeconds();
+        summary.dockingContactSpeed = dockingContactSpeed_;
         action = menu_.drawEndScreen(summary);
         break;
     }
-    default:
+    default: {
         HudData hudData = buildHudData();
         hudData.paused = stateMachine_.isPaused();
-        hudData.stereo = stereo_;
+        hudData.stereo = stereoMode_ == StereoMode::SideBySide;
+        const char* stereoLabels[] = {"Off", "VR Side-by-Side", "Anaglyph"};
+        hudData.stereoLabel = stereoLabels[static_cast<int>(stereoMode_)];
         if (!demoCommands_.hideHud) {
             hud_.draw(hudData);
         }
@@ -865,11 +935,18 @@ void Game::renderUi()
         }
         break;
     }
+    }
     if (showDebug_ && !isPlayableState()) {
-        hud_.draw(buildHudData());
+        HudData hudData = buildHudData();
+        const char* stereoLabels[] = {"Off", "VR Side-by-Side", "Anaglyph"};
+        hudData.stereoLabel = stereoLabels[static_cast<int>(stereoMode_)];
+        hud_.draw(hudData);
     }
     if (showDebug_) {
         sceneGraphPanel_.draw(world_);
+        int stereoIdx = static_cast<int>(stereoMode_);
+        sceneGraphPanel_.drawGraphicsControls(renderSettings_, stereoIdx);
+        stereoMode_ = static_cast<StereoMode>(stereoIdx);
     }
     if (demo_) {
         demoCaption_.draw(demoCommands_.captionTitle, demoCommands_.captionText, demoCommands_.captionAlpha);

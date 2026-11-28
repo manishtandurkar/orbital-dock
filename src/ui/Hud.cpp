@@ -62,6 +62,7 @@ void Hud::draw(const HudData& data) const
         drawFlightPanel(data);
         if (!data.paused) {
             drawNavigation(data);
+            drawRadar(data);
         }
         break;
     case GameState::Docking:
@@ -72,6 +73,9 @@ void Hud::draw(const HudData& data) const
         }
         if (!data.alignmentAssist && !data.docked && !data.paused) {
             drawNavigation(data);
+        }
+        if (!data.docked && !data.paused) {
+            drawRadar(data);
         }
         break;
     case GameState::Eva:
@@ -200,6 +204,41 @@ void Hud::drawNavigation(const HudData& data) const
     drawList->AddText(ImVec2(tip.x - direction.x * 60.0f - 40.0f, tip.y - direction.y * 50.0f - 8.0f), color, label);
 }
 
+void Hud::drawRadar(const HudData& data) const
+{
+    if (data.stereo || data.showDebug) {
+        return;
+    }
+    const ImVec2 display = ImGui::GetIO().DisplaySize;
+    constexpr float kRadius = 68.0f;
+    const ImVec2 centre(display.x - kRadius - 22.0f, display.y - kRadius - 26.0f);
+    ImDrawList* drawList = ImGui::GetForegroundDrawList();
+
+    drawList->AddCircleFilled(centre, kRadius, IM_COL32(8, 16, 28, 175), 40);
+    drawList->AddCircle(centre, kRadius, toColor(kAccent, 0.7f), 40, 1.5f);
+    drawList->AddCircle(centre, kRadius * 0.5f, toColor(kAccent, 0.25f), 32, 1.0f);
+    drawList->AddLine(ImVec2(centre.x - kRadius, centre.y), ImVec2(centre.x + kRadius, centre.y), toColor(kAccent, 0.18f));
+    drawList->AddLine(ImVec2(centre.x, centre.y - kRadius), ImVec2(centre.x, centre.y + kRadius), toColor(kAccent, 0.18f));
+    drawList->AddLine(centre, ImVec2(centre.x - kRadius * 0.55f, centre.y - kRadius * 0.83f), toColor(kAccent, 0.25f));
+    drawList->AddLine(centre, ImVec2(centre.x + kRadius * 0.55f, centre.y - kRadius * 0.83f), toColor(kAccent, 0.25f));
+
+    for (const RadarBlip& blip : data.radarBlips) {
+        const ImVec2 pos(centre.x + blip.offset.x * (kRadius - 6.0f), centre.y - blip.offset.y * (kRadius - 6.0f));
+        if (blip.isStation) {
+            drawList->AddQuadFilled(ImVec2(pos.x, pos.y - 5.0f), ImVec2(pos.x + 5.0f, pos.y),
+                ImVec2(pos.x, pos.y + 5.0f), ImVec2(pos.x - 5.0f, pos.y), toColor(kGood, 0.95f));
+        } else if (blip.isClosing) {
+            drawList->AddCircleFilled(pos, 3.5f, toColor(kBad, 0.95f));
+        } else {
+            drawList->AddCircleFilled(pos, 2.2f, IM_COL32(180, 195, 210, 170));
+        }
+    }
+
+    drawList->AddTriangleFilled(ImVec2(centre.x, centre.y - 6.0f), ImVec2(centre.x - 4.5f, centre.y + 4.5f),
+        ImVec2(centre.x + 4.5f, centre.y + 4.5f), toColor(kAccent, 1.0f));
+    drawList->AddText(ImVec2(centre.x - 36.0f, centre.y + kRadius + 4.0f), toColor(kAccent, 0.85f), "RADAR 250m");
+}
+
 void Hud::drawEvaPanel(const HudData& data) const
 {
     beginOverlay("EvaPanel", ImVec2(16.0f, 16.0f), ImVec2(0.0f, 0.0f));
@@ -272,13 +311,13 @@ void Hud::drawDebug(const HudData& data) const
 {
     const ImVec2 display = ImGui::GetIO().DisplaySize;
     beginOverlay("Debug", ImVec2(16.0f, display.y - 16.0f), ImVec2(0.0f, 1.0f));
-    ImGui::TextColored(kWarning, "DEBUG (F1)");
+    ImGui::TextColored(kWarning, "DEBUG (F1 / 1)");
     ImGui::Text("FPS           %.0f", data.framesPerSecond);
     ImGui::Text("State         %s", std::string(gameStateName(data.state)).c_str());
     ImGui::Text("Point lights  %d", data.pointLightCount);
     ImGui::Text("Collision volumes drawn as wireframes");
-    ImGui::Text("F2  jump to docking approach");
-    ImGui::Text("F4  simulate a debris hit (25%% hull)");
-    ImGui::Text("F3  stereo view   F11  fullscreen");
+    ImGui::Text("F2 / 2  jump to docking approach");
+    ImGui::Text("F4 / 4  simulate a debris hit (25%% hull)");
+    ImGui::Text("F3 / 3  stereo (%s)   F11 / 5  fullscreen", data.stereoLabel.c_str());
     ImGui::End();
 }

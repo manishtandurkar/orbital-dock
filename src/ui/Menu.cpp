@@ -106,8 +106,20 @@ MenuAction Menu::drawEndScreen(const MissionSummary& summary)
     ImGui::Text("Mission time:    %.1f s", summary.missionSeconds);
     ImGui::Text("Hull integrity:  %.0f %%", summary.hullFraction * 100.0f);
     ImGui::Text("Debris impacts:  %d", summary.impacts);
+    if (summary.dockingContactSpeed >= 0.0f) {
+        ImGui::Text("Docking speed:   %.2f m/s", summary.dockingContactSpeed);
+    }
     if (summary.won) {
         ImGui::Text("Air remaining:   %.1f s", summary.lifeSupportLeftSeconds);
+        const char* grade = "C";
+        if (summary.hullFraction >= 0.9f && summary.impacts == 0 && summary.lifeSupportLeftSeconds >= 85.0f) {
+            grade = "S";
+        } else if (summary.hullFraction >= 0.7f && summary.lifeSupportLeftSeconds >= 60.0f) {
+            grade = "A";
+        } else if (summary.hullFraction >= 0.45f) {
+            grade = "B";
+        }
+        ImGui::TextColored(ImVec4(0.45f, 0.85f, 1.0f, 1.0f), "Pilot rating:    %s", grade);
     }
     ImGui::Spacing();
     if (centredButton("Fly Again")) {
@@ -134,6 +146,6 @@ void Menu::drawControls() const
     ImGui::TextColored(ImVec4(1.0f, 0.65f, 0.25f, 1.0f), "EVA");
     ImGui::BulletText("W A S D  move,  Mouse  look,  hold E  repair");
     ImGui::TextColored(ImVec4(1.0f, 0.65f, 0.25f, 1.0f), "Global");
-    ImGui::BulletText("Esc  pause,  F1  debug overlay");
-    ImGui::BulletText("F3  side-by-side stereo,  F11  fullscreen");
+    ImGui::BulletText("Esc  pause,  F1 / 1  debug & graphics controls");
+    ImGui::BulletText("F3 / 3  stereo (VR / Anaglyph),  F11 / 5  fullscreen");
 }

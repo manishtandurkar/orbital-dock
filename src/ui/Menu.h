@@ -18,6 +18,7 @@ struct MissionSummary {
     float hullFraction = 0.0f;
     int impacts = 0;
     float lifeSupportLeftSeconds = 0.0f;
+    float dockingContactSpeed = -1.0f;
 };
 
 class Menu {

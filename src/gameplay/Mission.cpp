@@ -4,11 +4,11 @@
 
 void Mission::reset()
 {
-    lifeSupportSeconds_ = kLifeSupportSeconds;
+    lifeSupportSeconds_ = lifeSupportCapacity_;
     missionSeconds_ = 0.0f;
     impactCount_ = 0;
     damageTaken_ = 0.0f;
-    repaired_ = false;
+    repairsDone_ = 0;
     lossReason_ = LossReason::None;
 }
 
@@ -19,13 +19,13 @@ void Mission::updateFlight(float deltaSeconds)
 
 void Mission::startEva()
 {
-    lifeSupportSeconds_ = kLifeSupportSeconds;
+    lifeSupportSeconds_ = lifeSupportCapacity_;
 }
 
 void Mission::updateEva(float deltaSeconds)
 {
     missionSeconds_ += deltaSeconds;
-    if (!repaired_) {
+    if (!isRepaired()) {
         lifeSupportSeconds_ = std::max(lifeSupportSeconds_ - deltaSeconds, 0.0f);
     }
 }
@@ -38,7 +38,18 @@ void Mission::recordImpact(float damage)
 
 void Mission::markRepaired()
 {
-    repaired_ = true;
+    ++repairsDone_;
+}
+
+void Mission::setLifeSupportCapacity(float seconds)
+{
+    lifeSupportCapacity_ = std::max(seconds, 1.0f);
+    lifeSupportSeconds_ = lifeSupportCapacity_;
+}
+
+void Mission::setRequiredRepairs(int count)
+{
+    repairsRequired_ = std::max(count, 1);
 }
 
 void Mission::fail(LossReason reason)
@@ -53,7 +64,7 @@ float Mission::lifeSupportSeconds() const
 
 float Mission::lifeSupportFraction() const
 {
-    return lifeSupportSeconds_ / kLifeSupportSeconds;
+    return lifeSupportSeconds_ / lifeSupportCapacity_;
 }
 
 bool Mission::isLifeSupportDepleted() const
@@ -63,7 +74,17 @@ bool Mission::isLifeSupportDepleted() const
 
 bool Mission::isRepaired() const
 {
-    return repaired_;
+    return repairsDone_ >= repairsRequired_;
+}
+
+int Mission::repairsDone() const
+{
+    return repairsDone_;
+}
+
+int Mission::repairsRequired() const
+{
+    return repairsRequired_;
 }
 
 LossReason Mission::lossReason() const

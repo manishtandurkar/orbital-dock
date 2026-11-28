@@ -4,11 +4,13 @@
 #include "core/DemoDirector.h"
 #include "core/GameStateMachine.h"
 #include "core/Input.h"
+#include "core/LevelProgress.h"
 #include "core/Timer.h"
 #include "core/Window.h"
 #include "gameplay/ChaseCamera.h"
 #include "gameplay/CollisionResolver.h"
 #include "gameplay/EvaController.h"
+#include "gameplay/LevelConfig.h"
 #include "gameplay/Mission.h"
 #include "physics/DockingCheck.h"
 #include "render/Camera.h"
@@ -35,6 +37,7 @@ class Station;
 struct GameOptions {
     bool demo = false;
     std::filesystem::path recordDirectory;
+    int startLevel = 1;
 };
 
 enum class StereoMode {
@@ -75,6 +78,12 @@ private:
     void changeState(GameState next);
     void onStateEntered(GameState from, GameState to);
     void resetMission();
+    void applyLevel();
+    void startLevel(int index);
+    const LevelConfig& level() const;
+    MissionSummary buildMissionSummary() const;
+    void updateTutorial(float deltaSeconds);
+    std::string tutorialPrompt() const;
     void dockPod();
     void handleImpacts();
     void applyImpact(const ImpactEvent& impact);
@@ -126,6 +135,12 @@ private:
     std::unique_ptr<FrameRecorder> recorder_;
     DemoCommands demoCommands_;
     DemoCaption demoCaption_;
+
+    LevelProgress progress_;
+    int currentLevel_ = 1;
+    bool showLevelSelect_ = false;
+    bool tutorialThrustDone_ = false;
+    float tutorialBrakeSeconds_ = 0.0f;
 
     bool alignmentAssist_ = true;
     bool showDebug_ = false;

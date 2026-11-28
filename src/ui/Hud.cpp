@@ -47,6 +47,17 @@ void toleranceRow(const char* name, float value, float limit, const char* unit, 
     ImGui::TextColored(ok ? kGood : kBad, "%s %-10s %6.2f %s  (< %.1f)", ok ? "[OK]" : "[--]", name, value, unit, limit);
 }
 
+ImVec4 speedColor(float speed, float safeSpeed)
+{
+    if (speed <= safeSpeed) {
+        return kGood;
+    }
+    if (speed <= safeSpeed * 1.6f) {
+        return kWarning;
+    }
+    return kBad;
+}
+
 ImU32 toColor(const ImVec4& color, float alpha)
 {
     return ImGui::ColorConvertFloat4ToU32(ImVec4(color.x, color.y, color.z, alpha));
@@ -85,6 +96,10 @@ void Hud::draw(const HudData& data) const
         break;
     }
     drawBanner(data);
+    if (!data.paused && !data.stereo) {
+        drawBrakeHint(data);
+        drawTutorial(data);
+    }
     if (data.showDebug) {
         drawDebug(data);
     }
@@ -93,11 +108,23 @@ void Hud::draw(const HudData& data) const
 void Hud::drawFlightPanel(const HudData& data) const
 {
     beginOverlay("FlightPanel", ImVec2(16.0f, 16.0f), ImVec2(0.0f, 0.0f));
+    if (!data.levelName.empty()) {
+        ImGui::TextDisabled("%s", data.levelName.c_str());
+    }
     ImGui::TextColored(kAccent, "POD STATUS");
     char hullLabel[32];
     std::snprintf(hullLabel, sizeof(hullLabel), "HULL %.0f%%", data.hullFraction * 100.0f);
     coloredBar(data.hullFraction, hullColor(data.hullFraction), hullLabel);
-    ImGui::Text("Speed        %6.1f m/s", data.speed);
+    if (data.fuelLimited) {
+        char fuelLabel[32];
+        if (data.outOfFuel) {
+            std::snprintf(fuelLabel, sizeof(fuelLabel), "OUT OF FUEL");
+        } else {
+            std::snprintf(fuelLabel, sizeof(fuelLabel), "FUEL %.0f%%", data.fuelFraction * 100.0f);
+        }
+        coloredBar(data.outOfFuel ? 1.0f : data.fuelFraction, data.outOfFuel ? kBad : hullColor(data.fuelFraction), fuelLabel);
+    }
+    ImGui::TextColored(speedColor(data.speed, data.safeSpeed), "Speed        %6.1f m/s", data.speed);
     ImGui::Text("Port range   %6.0f m", data.distanceToPort);
     ImGui::Text("View         %s", data.cockpitView ? "cockpit" : "chase");
     if (data.precisionThrust) {
@@ -128,6 +155,11 @@ void Hud::drawDockingPanel(const HudData& data) const
         return;
     }
     ImGui::TextColored(kAccent, "DOCKING COMPUTER  [Tab] assist %s", data.alignmentAssist ? "ON" : "OFF");
+    if (data.autoCaptureAvailable) {
+        ImGui::TextColored(kGood, "Docking computer: AUTO");
+    } else {
+        ImGui::TextColored(kWarning, "Docking computer: OFFLINE (manual)");
+    }
     const DockingStatus& status = data.docking;
     const DockingTolerance& tolerance = data.tolerance;
     toleranceRow("distance", status.distance, tolerance.maxDistance, "m  ", status.distanceOk);
@@ -248,6 +280,9 @@ void Hud::drawEvaPanel(const HudData& data) const
     const ImVec4 color = data.lifeSupportFraction > 0.4f ? kGood : (data.lifeSupportFraction > 0.2f ? kWarning : kBad);
     coloredBar(data.lifeSupportFraction, color, label);
     ImGui::Text("Damaged panel  %.1f m", data.distanceToPanel);
+    if (data.repairsRequired > 1) {
+        ImGui::Text("Panels repaired  %d / %d", data.repairsDone, data.repairsRequired);
+    }
     if (data.lifeSupportFraction < 0.2f) {
         const bool blink = std::fmod(ImGui::GetTime(), 0.6) < 0.3;
         ImGui::TextColored(blink ? kBad : kWarning, "OXYGEN LOW");
@@ -304,6 +339,39 @@ void Hud::drawBanner(const HudData& data) const
     ImGui::SetWindowFontScale(1.6f);
     ImGui::TextColored(ImVec4(kAccent.x, kAccent.y, kAccent.z, data.bannerAlpha), "%s", data.banner.c_str());
     ImGui::SetWindowFontScale(1.0f);
+    ImGui::End();
+}
+
+void Hud::drawBrakeHint(const HudData& data) const
+{
+    if (!data.showBrakeHint) {
+        return;
+    }
+    const ImVec2 display = ImGui::GetIO().DisplaySize;
+    ImGui::SetNextWindowPos(ImVec2(display.x * 0.5f, display.y * 0.1f), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+    ImGui::SetNextWindowBgAlpha(0.6f);
+    ImGui::Begin("BrakeHint", nullptr, kOverlayFlags);
+    const bool blink = std::fmod(ImGui::GetTime(), 0.6) < 0.3;
+    ImGui::SetWindowFontScale(1.5f);
+    ImGui::TextColored(blink ? kBad : kWarning, "Too fast! Hold SPACE (or S) to brake");
+    ImGui::SetWindowFontScale(1.0f);
+    ImGui::End();
+}
+
+void Hud::drawTutorial(const HudData& data) const
+{
+    if (data.tutorialText.empty()) {
+        return;
+    }
+    const ImVec2 display = ImGui::GetIO().DisplaySize;
+    constexpr float kTutorialWidth = 460.0f;
+    ImGui::SetNextWindowPos(ImVec2(display.x * 0.5f, display.y * 0.78f), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+    ImGui::SetNextWindowSize(ImVec2(kTutorialWidth, 0.0f), ImGuiCond_Always);
+    ImGui::SetNextWindowBgAlpha(0.55f);
+    ImGui::Begin("Tutorial", nullptr, kOverlayFlags & ~ImGuiWindowFlags_AlwaysAutoResize);
+    ImGui::TextColored(kWarning, "TRAINING");
+    ImGui::Separator();
+    ImGui::TextWrapped("%s", data.tutorialText.c_str());
     ImGui::End();
 }
 

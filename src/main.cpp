@@ -15,6 +15,8 @@ GameOptions parseOptions(int argc, char** argv)
             options.demo = true;
         } else if (argument == "--record-demo" && i + 1 < argc) {
             options.recordDirectory = argv[++i];
+        } else if (argument == "--level" && i + 1 < argc) {
+            options.startLevel = std::stoi(argv[++i]) - 1;
         }
     }
     return options;

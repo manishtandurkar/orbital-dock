@@ -59,15 +59,17 @@ void EvaController::reset()
     canInteract_ = false;
     repairing_ = false;
     repairJustCompleted_ = false;
+    targetPanelIndex_ = -1;
+    repairJustCompletedIndex_ = -1;
 }
 
-void EvaController::update(const Input& input, float deltaSeconds, const glm::vec3& panelLocalPosition, bool panelRepaired)
+void EvaController::update(const Input& input, float deltaSeconds, const std::vector<glm::vec3>& panelLocalPositions, const std::vector<bool>& panelRepaired)
 {
     const glm::vec2 mouse = input.mouseDelta();
     yawRadians_ -= mouse.x * kMouseRadiansPerPixel;
     pitchRadians_ = std::clamp(pitchRadians_ - mouse.y * kMouseRadiansPerPixel, -kMaxPitchRadians, kMaxPitchRadians);
     updateMovement(input, deltaSeconds);
-    updateRepair(input, deltaSeconds, panelLocalPosition, panelRepaired);
+    updateRepair(input, deltaSeconds, panelLocalPositions, panelRepaired);
 }
 
 void EvaController::updateMovement(const Input& input, float deltaSeconds)
@@ -100,22 +102,53 @@ void EvaController::updateMovement(const Input& input, float deltaSeconds)
     bobPhase_ += deltaSeconds * 0.8f;
 }
 
-void EvaController::updateRepair(const Input& input, float deltaSeconds, const glm::vec3& panelLocalPosition, bool panelRepaired)
+int EvaController::findNearestUnrepairedPanel(const glm::vec3& eye, const std::vector<glm::vec3>& panelLocalPositions, const std::vector<bool>& panelRepaired) const
+{
+    int nearest = -1;
+    float nearestDistance = 0.0f;
+    for (size_t i = 0; i < panelLocalPositions.size(); ++i) {
+        const bool repaired = i < panelRepaired.size() && panelRepaired[i];
+        if (repaired) {
+            continue;
+        }
+        const float distance = glm::length(panelLocalPositions[i] - eye);
+        if (nearest < 0 || distance < nearestDistance) {
+            nearest = static_cast<int>(i);
+            nearestDistance = distance;
+        }
+    }
+    return nearest;
+}
+
+void EvaController::updateRepair(const Input& input, float deltaSeconds, const std::vector<glm::vec3>& panelLocalPositions, const std::vector<bool>& panelRepaired)
 {
     repairJustCompleted_ = false;
+    repairJustCompletedIndex_ = -1;
     const glm::vec3 eye = eyeLocalPosition();
-    const glm::vec3 toPanel = panelLocalPosition - eye;
+    const int nearest = findNearestUnrepairedPanel(eye, panelLocalPositions, panelRepaired);
+    if (nearest != targetPanelIndex_) {
+        repairProgress_ = 0.0f;
+        targetPanelIndex_ = nearest;
+    }
+    if (nearest < 0) {
+        distanceToPanel_ = 0.0f;
+        canInteract_ = false;
+        repairing_ = false;
+        return;
+    }
+
+    const glm::vec3 toPanel = panelLocalPositions[static_cast<size_t>(nearest)] - eye;
     distanceToPanel_ = glm::length(toPanel);
     const glm::vec3 lookDirection = viewRotation() * glm::vec3(0.0f, 0.0f, -1.0f);
     const float facing = distanceToPanel_ > 1e-3f ? glm::dot(lookDirection, toPanel / distanceToPanel_) : 1.0f;
-    canInteract_ = !panelRepaired && distanceToPanel_ <= kInteractDistance
-        && facing >= std::cos(glm::radians(kInteractConeDegrees));
+    canInteract_ = distanceToPanel_ <= kInteractDistance && facing >= std::cos(glm::radians(kInteractConeDegrees));
 
     repairing_ = canInteract_ && input.isKeyDown(GLFW_KEY_E);
     if (repairing_) {
         repairProgress_ = std::min(repairProgress_ + deltaSeconds / kRepairSeconds, 1.0f);
         if (repairProgress_ >= 1.0f) {
             repairJustCompleted_ = true;
+            repairJustCompletedIndex_ = nearest;
             repairing_ = false;
         }
     }
@@ -163,6 +196,16 @@ bool EvaController::isRepairing() const
 bool EvaController::repairJustCompleted() const
 {
     return repairJustCompleted_;
+}
+
+int EvaController::repairJustCompletedIndex() const
+{
+    return repairJustCompletedIndex_;
+}
+
+int EvaController::targetPanelIndex() const
+{
+    return targetPanelIndex_;
 }
 
 float EvaController::repairProgress() const

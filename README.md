@@ -12,6 +12,7 @@ The demo is played by an autopilot built into the game, so it can be re-recorded
 
 ```
 ./build/orbital_dock --demo                      # watch the autopilot play
+./build/orbital_dock --demo --level 3            # autopilot on a chosen level (1-5)
 tools/record_demo.sh media/orbital_dock_demo.mp4  # record it (macOS/Linux, needs ffmpeg)
 ```
 
@@ -53,21 +54,33 @@ The `assets/` folder is copied next to the executable after every build, so the 
 
 | Key | Flight and docking | EVA |
 | --- | --- | --- |
-| `W` / `S` | Forward / reverse thrust | Walk forward / back |
+| `W` / `S` | Forward thrust / brake while moving forward, reverse thrust when stopped (`Shift` + `S`: gentle reverse) | Walk forward / back |
 | `A` / `D` | Yaw left / right | Strafe left / right |
 | `Q` / `E` | Roll left / right | `E` (hold): repair |
 | `R` / `F` | Thrust up / down | |
 | Mouse | Pitch and yaw | Look around |
 | `Space` | Brake (kills velocity and spin) | |
-| `Tab` | Toggle alignment assist (axis guide, port markers, roll matching) | |
+| `Tab` | Toggle alignment assist (axis guide, port markers) | |
 | `V` | Chase / cockpit camera | |
 | `Esc` | Pause menu | Pause menu |
-| `F1` | Debug overlay: FPS, collision volumes | Debug overlay |
+| `F1` / `1` | Debug overlay: FPS, collision volumes, graphics pipeline toggles | Debug overlay |
 | `F2` | With the debug overlay open: jump to the docking approach | |
 | `F4` | With the debug overlay open: simulate a debris hit | |
 | `Shift` | Fine thrust (25%) for the final approach | |
-| `F3` | Side-by-side stereo view | Side-by-side stereo view |
-| `F11` | Fullscreen | Fullscreen |
+| `F3` / `3` | Stereo: off, VR side-by-side, red-cyan anaglyph | Same |
+| `F11` / `5` | Fullscreen | Fullscreen |
+
+### Levels
+
+Start Mission opens the level select. Each win unlocks the next level and saves the best pilot rating to `progress.txt` next to the executable.
+
+| Level | What changes |
+| --- | --- |
+| 1 Training Run | Light, slow debris, still station, on-screen tutorial, docking computer from 45 m, 180 s air |
+| 2 Routine Repair | The original mission: docking computer from 35 m, one panel, 120 s air |
+| 3 Debris Storm | Twice the debris, faster, frequent hunters; docking computer only in the last 15 m; two panels |
+| 4 Night Side | No sunlight, flickering station floodlights, brighter pod headlight; two panels |
+| 5 Manual Dock | No docking computer, 60 s of thruster fuel, faster spin, three panels, 90 s air |
 
 ## How the lab requirements are met
 

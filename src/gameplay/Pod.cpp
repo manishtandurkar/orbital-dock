@@ -24,6 +24,7 @@ constexpr float kAngularDampingRate = 2.8f;
 constexpr float kMouseRadiansPerPixel = 0.0020f;
 constexpr float kThrusterResponseRate = 6.0f;
 constexpr float kPrecisionScale = 0.25f;
+constexpr float kForwardBrakeSpeedThreshold = 0.3f;
 
 float axis(const Input& input, int positiveKey, int negativeKey)
 {
@@ -75,6 +76,8 @@ void Pod::reset(const glm::vec3& position, const glm::quat& orientation)
     angularVelocityBody_ = glm::vec3(0.0f);
     hull_ = kMaxHull;
     thrusterLevel_ = 0.0f;
+    fuelSeconds_ = fuelCapacitySeconds_;
+    braking_ = false;
     docked_ = false;
     node_.setScale(glm::vec3(1.0f));
     syncNode();
@@ -92,13 +95,14 @@ void Pod::placeAt(const glm::vec3& position, const glm::quat& orientation)
 void Pod::update(const PodControls& controls, float deltaSeconds, const glm::vec3& matchAngularVelocityWorld)
 {
     if (docked_) {
+        braking_ = false;
         thrusterLevel_ = glm::mix(thrusterLevel_, 0.0f, exponentialBlend(kThrusterResponseRate, deltaSeconds));
         return;
     }
     integrateRotation(controls, deltaSeconds, matchAngularVelocityWorld);
     integrateTranslation(controls, deltaSeconds);
 
-    const float targetLevel = controls.anyThrust() ? 1.0f : 0.0f;
+    const float targetLevel = controls.anyThrust() && !isOutOfFuel() ? 1.0f : 0.0f;
     thrusterLevel_ = glm::mix(thrusterLevel_, targetLevel, exponentialBlend(kThrusterResponseRate, deltaSeconds));
     syncNode();
 }
@@ -133,12 +137,46 @@ void Pod::integrateRotation(const PodControls& controls, float deltaSeconds, con
     }
 }
 
+bool Pod::wantsForwardBrake(const PodControls& controls) const
+{
+    return controls.forwardThrust < 0.0f && !controls.precision
+        && glm::dot(velocity_, forward()) > kForwardBrakeSpeedThreshold;
+}
+
+void Pod::burnFuel(const PodControls& controls, bool braking, float deltaSeconds)
+{
+    if (hasUnlimitedFuel()) {
+        return;
+    }
+    const float forwardUse = braking && controls.forwardThrust < 0.0f ? 0.0f : std::abs(controls.forwardThrust);
+    float thrustUse = forwardUse + std::abs(controls.verticalThrust);
+    if (controls.precision) {
+        thrustUse *= kPrecisionScale;
+    }
+    const float brakeUse = braking ? 1.0f : 0.0f;
+    fuelSeconds_ = std::max(fuelSeconds_ - (thrustUse + brakeUse) * deltaSeconds, 0.0f);
+}
+
 void Pod::integrateTranslation(const PodControls& controls, float deltaSeconds)
 {
+    if (isOutOfFuel()) {
+        braking_ = false;
+        const float coastingSpeed = glm::length(velocity_);
+        if (coastingSpeed > kMaxSpeed) {
+            velocity_ *= kMaxSpeed / coastingSpeed;
+        }
+        position_ += velocity_ * deltaSeconds;
+        return;
+    }
+
+    const bool forwardBrake = wantsForwardBrake(controls);
+    braking_ = controls.brake || forwardBrake;
+    burnFuel(controls, braking_, deltaSeconds);
+
     glm::vec3 acceleration(0.0f);
     if (controls.forwardThrust > 0.0f) {
         acceleration += forward() * kForwardAcceleration * controls.forwardThrust;
-    } else if (controls.forwardThrust < 0.0f) {
+    } else if (controls.forwardThrust < 0.0f && !forwardBrake) {
         acceleration += forward() * kReverseAcceleration * controls.forwardThrust;
     }
     acceleration += up() * kVerticalAcceleration * controls.verticalThrust;
@@ -147,7 +185,7 @@ void Pod::integrateTranslation(const PodControls& controls, float deltaSeconds)
     }
     velocity_ += acceleration * deltaSeconds;
 
-    if (controls.brake) {
+    if (braking_) {
         const float speedNow = glm::length(velocity_);
         if (speedNow > 0.0f) {
             const float reduced = std::max(speedNow - kBrakeDeceleration * deltaSeconds, 0.0f);
@@ -194,6 +232,35 @@ void Pod::setDocked(bool docked)
         velocity_ = glm::vec3(0.0f);
         angularVelocityBody_ = glm::vec3(0.0f);
     }
+}
+
+void Pod::setFuelCapacity(float seconds)
+{
+    fuelCapacitySeconds_ = std::max(seconds, 0.0f);
+    fuelSeconds_ = fuelCapacitySeconds_;
+}
+
+bool Pod::isBraking() const
+{
+    return braking_;
+}
+
+float Pod::fuelFraction() const
+{
+    if (hasUnlimitedFuel()) {
+        return 1.0f;
+    }
+    return fuelSeconds_ / fuelCapacitySeconds_;
+}
+
+bool Pod::hasUnlimitedFuel() const
+{
+    return fuelCapacitySeconds_ <= 0.0f;
+}
+
+bool Pod::isOutOfFuel() const
+{
+    return !hasUnlimitedFuel() && fuelSeconds_ <= 0.0f;
 }
 
 bool Pod::isDocked() const

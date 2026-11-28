@@ -36,6 +36,7 @@ public:
     void applyImpulse(const glm::vec3& deltaVelocity);
     void pushOut(const glm::vec3& offset);
     void setDocked(bool docked);
+    void setFuelCapacity(float seconds);
 
     bool isDocked() const;
     bool isDestroyed() const;
@@ -43,6 +44,10 @@ public:
     float hullFraction() const;
     float thrusterLevel() const;
     float speed() const;
+    bool isBraking() const;
+    float fuelFraction() const;
+    bool hasUnlimitedFuel() const;
+    bool isOutOfFuel() const;
 
     const glm::vec3& position() const;
     const glm::vec3& velocity() const;
@@ -60,6 +65,8 @@ public:
 private:
     void integrateRotation(const PodControls& controls, float deltaSeconds, const glm::vec3& matchAngularVelocityWorld);
     void integrateTranslation(const PodControls& controls, float deltaSeconds);
+    bool wantsForwardBrake(const PodControls& controls) const;
+    void burnFuel(const PodControls& controls, bool braking, float deltaSeconds);
 
     SceneNode& node_;
     glm::vec3 position_{0.0f};
@@ -68,5 +75,8 @@ private:
     glm::vec3 angularVelocityBody_{0.0f};
     float hull_ = kMaxHull;
     float thrusterLevel_ = 0.0f;
+    float fuelCapacitySeconds_ = 0.0f;
+    float fuelSeconds_ = 0.0f;
+    bool braking_ = false;
     bool docked_ = false;
 };

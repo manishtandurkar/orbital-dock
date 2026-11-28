@@ -12,8 +12,13 @@ class SceneNode;
 
 class DebrisField {
 public:
+    static constexpr int kDefaultPieceCount = 48;
+    static constexpr int kMaxPieceCount = 96;
+    static constexpr float kDefaultHunterIntervalSeconds = 15.0f;
+
     DebrisField(SceneNode& worldRoot, ModelLibrary& models);
 
+    void configure(int pieceCount, float speedScale, float hunterIntervalSeconds);
     void reset();
     void update(float deltaSeconds, const glm::vec3& podPosition, const glm::vec3& podVelocity,
         const glm::vec3& podForward, bool huntersEnabled);
@@ -30,8 +35,20 @@ private:
     void respawnAwayFrom(Debris& debris, const glm::vec3& podPosition);
     void launchHunter(const glm::vec3& podPosition, const glm::vec3& podVelocity, const glm::vec3& podForward);
 
+    struct PooledNode {
+        SceneNode* node;
+        float modelRadius;
+    };
+
+    void rebuildPieces();
+    bool huntersConfigured() const;
+
     SceneNode* fieldRoot_ = nullptr;
+    std::vector<PooledNode> nodePool_;
     std::vector<Debris> pieces_;
+    int pieceCount_ = kDefaultPieceCount;
+    float speedScale_ = 1.0f;
+    float hunterIntervalSeconds_ = kDefaultHunterIntervalSeconds;
     std::mt19937 random_;
     float hunterCooldown_ = 0.0f;
 };

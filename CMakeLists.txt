@@ -111,6 +111,7 @@ set(ORBITAL_DOCK_SOURCES
     src/core/Game.cpp
     src/core/DemoDirector.cpp
     src/core/FrameRecorder.cpp
+    src/core/LevelProgress.cpp
     src/render/GlDebug.cpp
     src/render/Shader.cpp
     src/render/Mesh.cpp

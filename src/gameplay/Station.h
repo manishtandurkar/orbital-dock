@@ -22,6 +22,7 @@ struct StationCollider {
 class Station {
 public:
     static constexpr float kSpinDegreesPerSecond = 3.0f;
+    static constexpr int kMaxRepairPanels = 3;
 
     Station(SceneNode& worldRoot, ModelLibrary& models);
 
@@ -33,13 +34,20 @@ public:
     bool isArmDeployed() const;
     void setClampsClosed(bool closed);
     bool areClampsClosed() const;
-    void setPanelRepaired(bool repaired);
     void setAlarmActive(bool active);
+    void setSpinDegreesPerSecond(float degreesPerSecond);
+    void setPowerFailing(bool failing);
+
+    void setRepairPanelCount(int count);
+    int repairPanelCount() const;
+    const SceneNode& repairPanel(int index) const;
+    bool isPanelRepaired(int index) const;
+    void setPanelRepaired(int index, bool repaired);
+    bool allPanelsRepaired() const;
 
     SceneNode& root();
     SceneNode& dockingPort();
     SceneNode& deck();
-    const SceneNode& repairPanel() const;
 
     glm::vec3 spinAxisWorld() const;
     float spinRadiansPerSecond() const;
@@ -58,6 +66,14 @@ public:
     float warningLightLevel() const;
 
 private:
+    struct RepairPanel {
+        SceneNode* damaged = nullptr;
+        SceneNode* fixed = nullptr;
+        bool repaired = false;
+    };
+
+    void refreshPanelVisibility(int index);
+    float floodlightPowerLevel(size_t lampIndex) const;
     void buildHierarchy(ModelLibrary& models);
     void buildColliders();
     void updateArm(float deltaSeconds);
@@ -72,8 +88,7 @@ private:
     SceneNode* arm_ = nullptr;
     SceneNode* port_ = nullptr;
     SceneNode* deck_ = nullptr;
-    SceneNode* repairPanelDamaged_ = nullptr;
-    SceneNode* repairPanelFixed_ = nullptr;
+    std::array<RepairPanel, kMaxRepairPanels> repairPanels_{};
     SceneNode* warningLight_ = nullptr;
     std::array<SceneNode*, 4> clamps_{};
     std::vector<SceneNode*> floodlights_;
@@ -86,7 +101,10 @@ private:
     bool armDeployed_ = false;
     float clampAngleDegrees_ = 0.0f;
     bool clampsClosed_ = false;
-    bool panelRepaired_ = false;
+    float spinDegreesPerSecond_ = kSpinDegreesPerSecond;
+    int repairPanelCount_ = 1;
+    bool powerFailing_ = false;
+    double elapsedSeconds_ = 0.0;
     bool alarmActive_ = true;
     float warningLevel_ = 0.0f;
 };

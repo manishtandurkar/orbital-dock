@@ -2,6 +2,8 @@
 
 #include <imgui.h>
 
+#include <cstdio>
+
 namespace {
 
 constexpr float kButtonWidth = 260.0f;
@@ -34,6 +36,20 @@ bool centredButton(const char* label)
 
 }
 
+std::string pilotGrade(const MissionSummary& summary)
+{
+    if (summary.hullFraction >= 0.9f && summary.impacts == 0 && summary.lifeSupportLeftSeconds >= 85.0f) {
+        return "S";
+    }
+    if (summary.hullFraction >= 0.7f && summary.lifeSupportLeftSeconds >= 60.0f) {
+        return "A";
+    }
+    if (summary.hullFraction >= 0.45f) {
+        return "B";
+    }
+    return "C";
+}
+
 MenuAction Menu::drawMainMenu(bool audioAvailable)
 {
     MenuAction action = MenuAction::None;
@@ -47,7 +63,7 @@ MenuAction Menu::drawMainMenu(bool audioAvailable)
         "debris field, dock with the rotating station, then step out on EVA and repair the panel before your air runs out.");
     ImGui::Spacing();
     if (centredButton("Start Mission")) {
-        action = MenuAction::Start;
+        action = MenuAction::LevelSelect;
     }
     if (centredButton(showControls_ ? "Hide Controls" : "Controls")) {
         showControls_ = !showControls_;
@@ -65,6 +81,57 @@ MenuAction Menu::drawMainMenu(bool audioAvailable)
     }
     ImGui::End();
     return action;
+}
+
+MenuAction Menu::drawLevelSelect(const LevelProgress& progress)
+{
+    MenuAction action = MenuAction::None;
+    beginCentredWindow("LevelSelect", 560.0f);
+    ImGui::Spacing();
+    centredText("SELECT MISSION", ImVec4(0.45f, 0.85f, 1.0f, 1.0f), 2.0f);
+    ImGui::Spacing();
+    const auto& levels = allLevels();
+    for (int index = 0; index < kLevelCount; ++index) {
+        const LevelConfig& level = levels[index];
+        const bool unlocked = progress.isUnlocked(index);
+        ImGui::PushID(index);
+        ImGui::Separator();
+        char label[96];
+        std::snprintf(label, sizeof(label), "%d. %s", index + 1, level.name);
+        ImGui::BeginDisabled(!unlocked);
+        if (ImGui::Button(label, ImVec2(-1.0f, kButtonHeight))) {
+            selectedLevel_ = index;
+            action = MenuAction::StartLevel;
+        }
+        ImGui::EndDisabled();
+        if (unlocked) {
+            ImGui::TextWrapped("%s", level.briefing);
+            const std::string grade = progress.bestGrade(index);
+            if (grade.empty()) {
+                ImGui::TextDisabled("Best rating: not completed");
+            } else {
+                ImGui::TextColored(ImVec4(0.45f, 0.85f, 1.0f, 1.0f), "Best rating: %s", grade.c_str());
+            }
+        } else {
+            ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+            ImGui::TextWrapped("%s", level.briefing);
+            ImGui::PopStyleColor();
+            ImGui::TextColored(ImVec4(1.0f, 0.65f, 0.25f, 1.0f), "LOCKED: complete the previous mission");
+        }
+        ImGui::PopID();
+    }
+    ImGui::Separator();
+    ImGui::Spacing();
+    if (centredButton("Back")) {
+        action = MenuAction::Back;
+    }
+    ImGui::End();
+    return action;
+}
+
+int Menu::selectedLevel() const
+{
+    return selectedLevel_;
 }
 
 MenuAction Menu::drawPauseMenu()
@@ -100,6 +167,9 @@ MenuAction Menu::drawEndScreen(const MissionSummary& summary)
     } else {
         centredText("MISSION FAILED", ImVec4(1.0f, 0.3f, 0.25f, 1.0f), 2.2f);
     }
+    if (!summary.levelName.empty()) {
+        centredText(summary.levelName.c_str(), ImVec4(1.0f, 0.65f, 0.25f, 1.0f), 1.1f);
+    }
     ImGui::Spacing();
     ImGui::TextWrapped("%s", summary.message.c_str());
     ImGui::Separator();
@@ -111,17 +181,12 @@ MenuAction Menu::drawEndScreen(const MissionSummary& summary)
     }
     if (summary.won) {
         ImGui::Text("Air remaining:   %.1f s", summary.lifeSupportLeftSeconds);
-        const char* grade = "C";
-        if (summary.hullFraction >= 0.9f && summary.impacts == 0 && summary.lifeSupportLeftSeconds >= 85.0f) {
-            grade = "S";
-        } else if (summary.hullFraction >= 0.7f && summary.lifeSupportLeftSeconds >= 60.0f) {
-            grade = "A";
-        } else if (summary.hullFraction >= 0.45f) {
-            grade = "B";
-        }
-        ImGui::TextColored(ImVec4(0.45f, 0.85f, 1.0f, 1.0f), "Pilot rating:    %s", grade);
+        ImGui::TextColored(ImVec4(0.45f, 0.85f, 1.0f, 1.0f), "Pilot rating:    %s", pilotGrade(summary).c_str());
     }
     ImGui::Spacing();
+    if (summary.won && summary.hasNextLevel && centredButton("Next Level")) {
+        action = MenuAction::NextLevel;
+    }
     if (centredButton("Fly Again")) {
         action = MenuAction::Restart;
     }
@@ -138,7 +203,7 @@ MenuAction Menu::drawEndScreen(const MissionSummary& summary)
 void Menu::drawControls() const
 {
     ImGui::TextColored(ImVec4(1.0f, 0.65f, 0.25f, 1.0f), "Flight and docking");
-    ImGui::BulletText("W / S  forward / reverse thrust");
+    ImGui::BulletText("W / S  forward thrust / brake (Shift + S  gentle reverse)");
     ImGui::BulletText("A / D  yaw,  Q / E  roll,  R / F  up / down");
     ImGui::BulletText("Mouse  pitch and yaw,  Space  brake");
     ImGui::BulletText("Shift  fine thrust,  Tab  alignment assist");

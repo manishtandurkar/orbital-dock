@@ -54,6 +54,16 @@ struct HudData {
     float framesPerSecond = 0.0f;
     int pointLightCount = 0;
     std::vector<RadarBlip> radarBlips;
+    bool fuelLimited = false;
+    float fuelFraction = 1.0f;
+    bool outOfFuel = false;
+    float safeSpeed = 2.0f;
+    bool showBrakeHint = false;
+    std::string tutorialText;
+    std::string levelName;
+    int repairsDone = 0;
+    int repairsRequired = 1;
+    bool autoCaptureAvailable = true;
 };
 
 class Hud {
@@ -69,5 +79,7 @@ private:
     void drawEvaPanel(const HudData& data) const;
     void drawDamageFlash(const HudData& data) const;
     void drawBanner(const HudData& data) const;
+    void drawBrakeHint(const HudData& data) const;
+    void drawTutorial(const HudData& data) const;
     void drawDebug(const HudData& data) const;
 };

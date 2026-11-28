@@ -7,18 +7,17 @@
 #include <glm/geometric.hpp>
 #include <glm/vector_relational.hpp>
 
+#include <algorithm>
 #include <array>
 #include <string>
 
 namespace {
 
-constexpr int kPieceCount = 48;
 constexpr unsigned int kRandomSeed = 1337u;
 constexpr glm::vec3 kFieldMin{-90.0f, -60.0f, 70.0f};
 constexpr glm::vec3 kFieldMax{90.0f, 60.0f, 320.0f};
 constexpr float kBoundsMargin = 40.0f;
 constexpr float kMinSpawnDistanceFromPod = 60.0f;
-constexpr float kHunterIntervalSeconds = 15.0f;
 constexpr float kHunterMinDistance = 85.0f;
 constexpr float kHunterMaxDistance = 140.0f;
 
@@ -42,24 +41,51 @@ DebrisField::DebrisField(SceneNode& worldRoot, ModelLibrary& models)
     : random_(kRandomSeed)
 {
     fieldRoot_ = &worldRoot.createChild("debris_field");
-    pieces_.reserve(kPieceCount);
-    for (int i = 0; i < kPieceCount; ++i) {
+    nodePool_.reserve(kMaxPieceCount);
+    for (int i = 0; i < kMaxPieceCount; ++i) {
         const DebrisVariant& variant = kVariants[static_cast<size_t>(i) % kVariants.size()];
         const Model& model = models.get(variant.modelName);
         SceneNode& node = fieldRoot_->createChild("debris_" + std::to_string(i));
         node.setModel(&model);
-        pieces_.emplace_back(node, model.boundingRadius());
+        node.setVisible(false);
+        nodePool_.push_back({&node, model.boundingRadius()});
     }
+    pieces_.reserve(kMaxPieceCount);
     reset();
+}
+
+void DebrisField::configure(int pieceCount, float speedScale, float hunterIntervalSeconds)
+{
+    pieceCount_ = std::clamp(pieceCount, 0, kMaxPieceCount);
+    speedScale_ = std::max(speedScale, 0.0f);
+    hunterIntervalSeconds_ = hunterIntervalSeconds;
+}
+
+void DebrisField::rebuildPieces()
+{
+    pieces_.clear();
+    for (const PooledNode& pooled : nodePool_) {
+        pooled.node->setVisible(false);
+    }
+    for (int i = 0; i < pieceCount_; ++i) {
+        const PooledNode& pooled = nodePool_[static_cast<size_t>(i)];
+        pieces_.emplace_back(*pooled.node, pooled.modelRadius);
+    }
+}
+
+bool DebrisField::huntersConfigured() const
+{
+    return hunterIntervalSeconds_ > 0.0f;
 }
 
 void DebrisField::reset()
 {
     random_.seed(kRandomSeed);
-    hunterCooldown_ = kHunterIntervalSeconds;
+    hunterCooldown_ = hunterIntervalSeconds_;
+    rebuildPieces();
     for (size_t i = 0; i < pieces_.size(); ++i) {
         const DebrisVariant& variant = kVariants[i % kVariants.size()];
-        const glm::vec3 velocity = randomDirection() * randomRange(0.4f, 2.5f);
+        const glm::vec3 velocity = randomDirection() * randomRange(0.4f, 2.5f) * speedScale_;
         pieces_[i].spawn(randomPointInField(), velocity, randomDirection(), randomRange(0.1f, 0.9f),
             randomRange(variant.minScale, variant.maxScale));
     }
@@ -78,12 +104,12 @@ void DebrisField::update(float deltaSeconds, const glm::vec3& podPosition, const
         }
     }
 
-    if (!huntersEnabled) {
+    if (!huntersEnabled || !huntersConfigured()) {
         return;
     }
     hunterCooldown_ -= deltaSeconds;
     if (hunterCooldown_ <= 0.0f) {
-        hunterCooldown_ = kHunterIntervalSeconds;
+        hunterCooldown_ = hunterIntervalSeconds_;
         launchHunter(podPosition, podVelocity, podForward);
     }
 }
@@ -154,7 +180,7 @@ void DebrisField::respawnAwayFrom(Debris& debris, const glm::vec3& podPosition)
     }
     const size_t index = static_cast<size_t>(&debris - pieces_.data());
     const DebrisVariant& variant = kVariants[index % kVariants.size()];
-    debris.spawn(position, randomDirection() * randomRange(0.4f, 2.5f), randomDirection(), randomRange(0.1f, 0.9f),
+    debris.spawn(position, randomDirection() * randomRange(0.4f, 2.5f) * speedScale_, randomDirection(), randomRange(0.1f, 0.9f),
         randomRange(variant.minScale, variant.maxScale));
 }
 
@@ -175,7 +201,7 @@ void DebrisField::launchHunter(const glm::vec3& podPosition, const glm::vec3& po
 
     const glm::vec3 lateral = randomDirection() * randomRange(5.0f, 25.0f);
     const glm::vec3 start = podPosition + podForward * randomRange(kHunterMinDistance, kHunterMaxDistance) + lateral;
-    const float speed = randomRange(4.0f, 7.0f);
+    const float speed = randomRange(4.0f, 7.0f) * speedScale_;
     const float travelSeconds = glm::distance(start, podPosition) / (speed + glm::length(podVelocity));
     const glm::vec3 aimPoint = podPosition + podVelocity * travelSeconds;
     const glm::vec3 velocity = glm::normalize(aimPoint - start) * speed;

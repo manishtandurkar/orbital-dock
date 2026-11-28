@@ -34,7 +34,20 @@ constexpr float kDockedPodOffset = 4.4f;
 constexpr float kPortStopPlaneZ = 2.3f;
 
 constexpr float kDeckTop = 6.6f;
-constexpr glm::vec3 kRepairPanelPosition{0.0f, kDeckTop + 1.4f, -10.47f};
+constexpr float kRightRailPanelYawDegrees = -90.0f;
+constexpr float kLeftRailPanelYawDegrees = 90.0f;
+constexpr float kBulkheadPanelYawDegrees = 0.0f;
+
+struct PanelPlacement {
+    glm::vec3 position;
+    float yawDegrees;
+};
+
+constexpr std::array<PanelPlacement, Station::kMaxRepairPanels> kRepairPanelPlacements = {{
+    {{0.0f, kDeckTop + 1.4f, -10.47f}, kBulkheadPanelYawDegrees},
+    {{2.08f, kDeckTop + 1.0f, -3.5f}, kRightRailPanelYawDegrees},
+    {{-2.08f, kDeckTop + 1.0f, 4.5f}, kLeftRailPanelYawDegrees},
+}};
 constexpr glm::vec3 kWarningLightPosition{0.0f, kDeckTop + 3.3f, -11.1f};
 constexpr glm::vec3 kLampHeadOffset{0.0f, 1.95f, -0.4f};
 constexpr glm::vec3 kPortGuideLightOffset{0.0f, 2.7f, 1.4f};
@@ -57,6 +70,11 @@ float approach(float current, float target, float maxStep)
 glm::quat rotationAboutZ(float degrees)
 {
     return glm::angleAxis(glm::radians(degrees), kZAxis);
+}
+
+glm::quat rotationAboutY(float degrees)
+{
+    return glm::angleAxis(glm::radians(degrees), glm::vec3(0.0f, 1.0f, 0.0f));
 }
 
 glm::quat rotationAboutX(float degrees)
@@ -110,13 +128,21 @@ void Station::buildHierarchy(ModelLibrary& models)
         panel.setPosition({0.0f, kDeckTop, -8.0f + panelSpacing * static_cast<float>(i)});
     }
 
-    repairPanelDamaged_ = &deck_->createChild("repair_panel_damaged");
-    repairPanelDamaged_->setModel(&models.get("repair_panel_damaged"));
-    repairPanelDamaged_->setPosition(kRepairPanelPosition);
-
-    repairPanelFixed_ = &deck_->createChild("repair_panel_fixed");
-    repairPanelFixed_->setModel(&models.get("repair_panel_fixed"));
-    repairPanelFixed_->setPosition(kRepairPanelPosition);
+    const Model& damagedPanelModel = models.get("repair_panel_damaged");
+    const Model& fixedPanelModel = models.get("repair_panel_fixed");
+    for (size_t i = 0; i < repairPanels_.size(); ++i) {
+        const PanelPlacement& placement = kRepairPanelPlacements[i];
+        const std::string suffix = "_" + std::to_string(i);
+        RepairPanel& panel = repairPanels_[i];
+        panel.damaged = &deck_->createChild("repair_panel_damaged" + suffix);
+        panel.damaged->setModel(&damagedPanelModel);
+        panel.damaged->setPosition(placement.position);
+        panel.damaged->setRotation(rotationAboutY(placement.yawDegrees));
+        panel.fixed = &deck_->createChild("repair_panel_fixed" + suffix);
+        panel.fixed->setModel(&fixedPanelModel);
+        panel.fixed->setPosition(placement.position);
+        panel.fixed->setRotation(rotationAboutY(placement.yawDegrees));
+    }
 
     warningLight_ = &deck_->createChild("warning_light");
     warningLight_->setModel(&models.get("warning_light"));
@@ -184,7 +210,10 @@ void Station::reset()
     clampAngleDegrees_ = kClampOpenDegrees;
     clampsClosed_ = false;
     alarmActive_ = true;
-    setPanelRepaired(false);
+    for (int i = 0; i < kMaxRepairPanels; ++i) {
+        repairPanels_[i].repaired = false;
+        refreshPanelVisibility(i);
+    }
     root_->setRotation(rotationAboutZ(spinAngleDegrees_));
     updateArm(0.0f);
     holdPortSteady();
@@ -193,7 +222,7 @@ void Station::reset()
 
 void Station::update(float deltaSeconds, double elapsedSeconds)
 {
-    spinAngleDegrees_ = std::fmod(spinAngleDegrees_ + kSpinDegreesPerSecond * deltaSeconds, 360.0f);
+    spinAngleDegrees_ = std::fmod(spinAngleDegrees_ + spinDegreesPerSecond_ * deltaSeconds, 360.0f);
     root_->setRotation(rotationAboutZ(spinAngleDegrees_));
     updateArm(deltaSeconds);
     holdPortSteady();
@@ -226,14 +255,36 @@ void Station::updateClamps(float deltaSeconds)
 
 void Station::updateLights(double elapsedSeconds)
 {
+    elapsedSeconds_ = elapsedSeconds;
     const float phase = static_cast<float>(std::sin(elapsedSeconds * kWarningBlinkRadiansPerSecond));
     warningLevel_ = alarmActive_ ? glm::smoothstep(-0.2f, 0.4f, phase) : 0.0f;
     warningLight_->drawStyle().emissiveStrength = 0.15f + warningLevel_ * 2.0f;
 
-    if (!panelRepaired_) {
-        const float flicker = static_cast<float>(std::sin(elapsedSeconds * 37.0) * std::sin(elapsedSeconds * 23.0));
-        repairPanelDamaged_->drawStyle().emissiveStrength = 0.4f + std::max(flicker, 0.0f) * 2.5f;
+    for (int i = 0; i < repairPanelCount_; ++i) {
+        RepairPanel& panel = repairPanels_[i];
+        if (panel.repaired) {
+            continue;
+        }
+        const double offset = static_cast<double>(i) * 1.37;
+        const float flicker = static_cast<float>(std::sin((elapsedSeconds + offset) * 37.0) * std::sin((elapsedSeconds + offset) * 23.0));
+        panel.damaged->drawStyle().emissiveStrength = 0.4f + std::max(flicker, 0.0f) * 2.5f;
     }
+}
+
+float Station::floodlightPowerLevel(size_t lampIndex) const
+{
+    if (!powerFailing_) {
+        return 1.0f;
+    }
+    const double seed = static_cast<double>(lampIndex) * 2.31;
+    const double t = elapsedSeconds_;
+    const double dropout = std::sin(t * 0.93 + seed) * std::sin(t * 1.71 + seed * 1.9);
+    if (dropout > 0.55) {
+        return 0.03f;
+    }
+    const double flutter = std::sin(t * 13.0 + seed * 3.1) * std::sin(t * 7.7 + seed);
+    const double brownout = 0.75 + 0.25 * std::sin(t * 0.41 + seed * 0.7);
+    return static_cast<float>(std::clamp(brownout - std::max(flutter, 0.0) * 0.6, 0.05, 1.0));
 }
 
 void Station::setArmDeployed(bool deployed)
@@ -263,16 +314,66 @@ bool Station::areClampsClosed() const
     return clampsClosed_ && std::abs(clampAngleDegrees_ - kClampClosedDegrees) < 0.01f;
 }
 
-void Station::setPanelRepaired(bool repaired)
-{
-    panelRepaired_ = repaired;
-    repairPanelDamaged_->setVisible(!repaired);
-    repairPanelFixed_->setVisible(repaired);
-}
-
 void Station::setAlarmActive(bool active)
 {
     alarmActive_ = active;
+}
+
+void Station::setSpinDegreesPerSecond(float degreesPerSecond)
+{
+    spinDegreesPerSecond_ = degreesPerSecond;
+}
+
+void Station::setPowerFailing(bool failing)
+{
+    powerFailing_ = failing;
+}
+
+void Station::setRepairPanelCount(int count)
+{
+    repairPanelCount_ = std::clamp(count, 1, kMaxRepairPanels);
+    for (int i = 0; i < kMaxRepairPanels; ++i) {
+        refreshPanelVisibility(i);
+    }
+}
+
+int Station::repairPanelCount() const
+{
+    return repairPanelCount_;
+}
+
+const SceneNode& Station::repairPanel(int index) const
+{
+    return *repairPanels_[index].damaged;
+}
+
+bool Station::isPanelRepaired(int index) const
+{
+    return repairPanels_[index].repaired;
+}
+
+void Station::setPanelRepaired(int index, bool repaired)
+{
+    repairPanels_[index].repaired = repaired;
+    refreshPanelVisibility(index);
+}
+
+bool Station::allPanelsRepaired() const
+{
+    for (int i = 0; i < repairPanelCount_; ++i) {
+        if (!repairPanels_[i].repaired) {
+            return false;
+        }
+    }
+    return true;
+}
+
+void Station::refreshPanelVisibility(int index)
+{
+    const RepairPanel& panel = repairPanels_[index];
+    const bool active = index < repairPanelCount_;
+    panel.damaged->setVisible(active && !panel.repaired);
+    panel.fixed->setVisible(active && panel.repaired);
 }
 
 SceneNode& Station::root()
@@ -290,11 +391,6 @@ SceneNode& Station::deck()
     return *deck_;
 }
 
-const SceneNode& Station::repairPanel() const
-{
-    return *repairPanelDamaged_;
-}
-
 glm::vec3 Station::spinAxisWorld() const
 {
     return root_->localToWorldDirection(kSpinAxisLocal);
@@ -302,7 +398,7 @@ glm::vec3 Station::spinAxisWorld() const
 
 float Station::spinRadiansPerSecond() const
 {
-    return glm::radians(kSpinDegreesPerSecond);
+    return glm::radians(spinDegreesPerSecond_);
 }
 
 glm::vec3 Station::pointVelocity(const glm::vec3& worldPoint) const
@@ -358,8 +454,9 @@ std::vector<Sphere> Station::worldSphereColliders() const
 
 void Station::appendLights(std::vector<PointLight>& lights) const
 {
-    for (const SceneNode* lamp : floodlights_) {
-        lights.push_back({lamp->localToWorldPoint(kLampHeadOffset), {1.0f, 0.93f, 0.8f}, 3.2f, 15.0f});
+    for (size_t i = 0; i < floodlights_.size(); ++i) {
+        const float power = floodlightPowerLevel(i);
+        lights.push_back({floodlights_[i]->localToWorldPoint(kLampHeadOffset), {1.0f, 0.93f, 0.8f}, 3.2f * power, 15.0f});
     }
     if (warningLevel_ > 0.01f) {
         lights.push_back({warningLight_->localToWorldPoint({0.0f, 0.2f, 0.4f}), {1.0f, 0.15f, 0.08f}, 9.0f * warningLevel_, 14.0f});

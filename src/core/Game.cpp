@@ -5,6 +5,7 @@
 #include "gameplay/DebrisField.h"
 #include "gameplay/Pod.h"
 #include "gameplay/Station.h"
+#include "platform/ExecutablePath.h"
 #include "render/GlDebug.h"
 #include "render/Model.h"
 #include "render/ParticleSystem.h"
@@ -20,6 +21,8 @@
 #include <algorithm>
 #include <cmath>
 #include <iostream>
+#include <string>
+#include <vector>
 
 namespace {
 
@@ -40,7 +43,6 @@ constexpr float kCinematicDegreesPerSecond = 5.0f;
 constexpr float kAxisGuideLength = 70.0f;
 constexpr float kBannerFadeSeconds = 0.8f;
 constexpr float kDebugApproachDistance = 20.0f;
-constexpr float kAutoCaptureDistance = 35.0f;
 constexpr float kAutoCaptureMaxAngleDegrees = 70.0f;
 constexpr float kAutoCaptureSlideSpeed = 3.0f;
 constexpr float kAutoCaptureSlowdownRate = 0.5f;
@@ -48,6 +50,14 @@ constexpr float kAutoCaptureLateralRate = 0.6f;
 constexpr float kAutoCaptureBlendRate = 1.5f;
 constexpr float kAutoCaptureTurnRate = 1.5f;
 constexpr float kApproachGateDistance = 25.0f;
+constexpr float kCruiseSafeSpeed = 15.0f;
+constexpr float kNearStationSafeSpeed = 8.0f;
+constexpr float kNearStationDistance = 100.0f;
+constexpr float kBrakeHintSpeedFactor = 1.6f;
+constexpr float kTutorialThrustSpeed = 4.0f;
+constexpr float kTutorialBrakeSeconds = 0.6f;
+constexpr float kNightPodLightIntensity = 3.5f;
+const glm::vec3 kNightFillColor(0.01f, 0.015f, 0.03f);
 constexpr glm::vec3 kPlanetPosition{-300.0f, -2400.0f, -2500.0f};
 constexpr float kPlanetRadius = 2000.0f;
 constexpr float kPlanetSpinDegreesPerSecond = 0.4f;
@@ -106,6 +116,8 @@ Game::Game(const GameOptions& options)
     camera_.setPerspective(kFieldOfViewDegrees, kNearPlane, kFarPlane);
     stateMachine_.setTransitionHandler([this](GameState from, GameState to) { onStateEntered(from, to); });
 
+    progress_.load(platform::executableDirectory() / "progress.txt");
+    currentLevel_ = std::clamp(options.startLevel, 0, kLevelCount - 1);
     resetMission();
     audio_.setLoop(Sound::AmbientHum, true, 0.35f);
 
@@ -211,7 +223,7 @@ DemoSnapshot Game::buildDemoSnapshot() const
     snapshot.cameraForward = camera_.forward();
     snapshot.cameraRight = camera_.right();
     snapshot.cameraUp = camera_.up();
-    snapshot.panelPosition = station_->repairPanel().localToWorldPoint(glm::vec3(0.0f));
+    snapshot.panelPosition = station_->repairPanel(std::max(eva_.targetPanelIndex(), 0)).localToWorldPoint(glm::vec3(0.0f));
     snapshot.canInteract = eva_.canInteract();
     snapshot.repairing = eva_.isRepairing();
     snapshot.repaired = mission_.isRepaired();
@@ -305,10 +317,15 @@ void Game::onStateEntered(GameState from, GameState to)
         eva_.reset();
         mission_.startEva();
         input_.resetMouseDelta();
-        showBanner("EVA: reach the damaged panel and repair it", 4.0f);
+        showBanner(mission_.repairsRequired() > 1 ? "EVA: find and repair every damaged panel"
+                                                  : "EVA: reach the damaged panel and repair it",
+            4.0f);
         break;
     case GameState::Win:
         audio_.stopAllLoops();
+        if (!demo_) {
+            progress_.recordWin(currentLevel_, pilotGrade(buildMissionSummary()));
+        }
         break;
     case GameState::Lose:
         audio_.stopAllLoops();
@@ -324,6 +341,7 @@ void Game::resetMission()
         pod_->node().reparentTo(world_, false);
     }
     pod_->node().setVisible(true);
+    applyLevel();
     pod_->reset(kPodStartPosition, glm::quat(1.0f, 0.0f, 0.0f, 0.0f));
     station_->reset();
     debris_->reset();
@@ -336,6 +354,8 @@ void Game::resetMission()
     dockedSeconds_ = 0.0f;
     dockingContactSpeed_ = -1.0f;
     autoCaptureActive_ = false;
+    tutorialThrustDone_ = false;
+    tutorialBrakeSeconds_ = 0.0f;
     winDelaySeconds_ = -1.0f;
     damageFlash_ = 0.0f;
     panelSparkCooldown_ = 0.0f;
@@ -343,6 +363,89 @@ void Game::resetMission()
     lastLockToneStep_ = 0.0f;
     banner_.clear();
     bannerSeconds_ = 0.0f;
+}
+
+void Game::applyLevel()
+{
+    const LevelConfig& config = level();
+    pod_->setFuelCapacity(config.fuelLimited ? config.fuelCapacitySeconds : 0.0f);
+    debris_->configure(config.debrisCount, config.debrisSpeedScale, config.hunterIntervalSeconds);
+    station_->setSpinDegreesPerSecond(config.stationSpinDegreesPerSecond);
+    station_->setRepairPanelCount(config.repairPanelCount);
+    station_->setPowerFailing(config.nightSide);
+    mission_.setLifeSupportCapacity(config.lifeSupportSeconds);
+    mission_.setRequiredRepairs(config.repairPanelCount);
+}
+
+void Game::startLevel(int index)
+{
+    currentLevel_ = std::clamp(index, 0, kLevelCount - 1);
+    showLevelSelect_ = false;
+    resetMission();
+    changeState(GameState::Flight);
+}
+
+const LevelConfig& Game::level() const
+{
+    return allLevels()[currentLevel_];
+}
+
+MissionSummary Game::buildMissionSummary() const
+{
+    MissionSummary summary;
+    summary.won = stateMachine_.current() == GameState::Win;
+    summary.message = summary.won ? "The hull is sealed and the station's life support is stable. Great flying!"
+                                  : mission_.lossMessage();
+    summary.missionSeconds = mission_.missionSeconds();
+    summary.hullFraction = pod_->hullFraction();
+    summary.impacts = mission_.impactCount();
+    summary.lifeSupportLeftSeconds = mission_.lifeSupportSeconds();
+    summary.dockingContactSpeed = dockingContactSpeed_;
+    summary.levelName = level().name;
+    summary.hasNextLevel = currentLevel_ + 1 < kLevelCount;
+    return summary;
+}
+
+void Game::updateTutorial(float deltaSeconds)
+{
+    if (!level().tutorial) {
+        return;
+    }
+    if (pod_->speed() > kTutorialThrustSpeed) {
+        tutorialThrustDone_ = true;
+    }
+    if (tutorialThrustDone_ && pod_->isBraking()) {
+        tutorialBrakeSeconds_ += deltaSeconds;
+    }
+}
+
+std::string Game::tutorialPrompt() const
+{
+    if (!level().tutorial) {
+        return "";
+    }
+    switch (stateMachine_.current()) {
+    case GameState::Flight:
+        if (!tutorialThrustDone_) {
+            return "Aim at the APPROACH marker with the mouse, then hold W to thrust.";
+        }
+        if (tutorialBrakeSeconds_ < kTutorialBrakeSeconds) {
+            return "Now hold SPACE (or S) to brake. In space you keep drifting, so brake early.";
+        }
+        return "Follow the APPROACH marker. Keep your speed green; brake when it turns red.";
+    case GameState::Docking:
+        if (docked_) {
+            return "";
+        }
+        if (autoCaptureActive_) {
+            return "Hands off! The docking computer is guiding you in.";
+        }
+        return "Slow down, fly to the APPROACH marker and face the round docking port. The docking computer takes over.";
+    case GameState::Eva:
+        return "Walk with W A S D to the sparking panel, look at it and hold E for 2 seconds.";
+    default:
+        return "";
+    }
 }
 
 void Game::showBanner(const std::string& text, float seconds)
@@ -396,16 +499,21 @@ void Game::updateParticles(float deltaSeconds)
     panelSparkCooldown_ -= deltaSeconds;
     if (!mission_.isRepaired() && panelSparkCooldown_ <= 0.0f) {
         panelSparkCooldown_ = kPanelSparkIntervalSeconds;
-        const SceneNode& panel = station_->repairPanel();
-        ParticleBurst burst;
-        burst.position = panel.localToWorldPoint({0.1f, -0.1f, 0.1f});
-        burst.baseVelocity = panel.localToWorldDirection({0.0f, -0.6f, 1.2f});
-        burst.spreadSpeed = 1.6f;
-        burst.color = kPanelSparkColor;
-        burst.lifeSeconds = 0.5f;
-        burst.size = 0.07f;
-        burst.count = 16;
-        particles_->emit(burst);
+        for (int i = 0; i < station_->repairPanelCount(); ++i) {
+            if (station_->isPanelRepaired(i)) {
+                continue;
+            }
+            const SceneNode& panel = station_->repairPanel(i);
+            ParticleBurst burst;
+            burst.position = panel.localToWorldPoint({0.1f, -0.1f, 0.1f});
+            burst.baseVelocity = panel.localToWorldDirection({0.0f, -0.6f, 1.2f});
+            burst.spreadSpeed = 1.6f;
+            burst.color = kPanelSparkColor;
+            burst.lifeSeconds = 0.5f;
+            burst.size = 0.07f;
+            burst.count = 16;
+            particles_->emit(burst);
+        }
     }
 
     const GameState state = stateMachine_.current();
@@ -451,6 +559,7 @@ void Game::updateFlight(float deltaSeconds)
     const bool inDocking = stateMachine_.current() == GameState::Docking;
     const PodControls controls = docked_ || autoCaptureActive_ ? PodControls{} : PodControls::fromInput(input_);
     pod_->update(controls, deltaSeconds, glm::vec3(0.0f));
+    updateTutorial(deltaSeconds);
     debris_->update(deltaSeconds, pod_->position(), pod_->velocity(), pod_->forward(), !inDocking);
     mission_.updateFlight(deltaSeconds);
     handleImpacts();
@@ -574,7 +683,7 @@ bool Game::isInAutoCaptureZone() const
     const glm::vec3 axis = station_->dockingAxisWorld();
     const glm::vec3 offset = pod_->position() - station_->dockingTargetWorld();
     const float alignment = glm::degrees(std::acos(std::clamp(glm::dot(pod_->forward(), -axis), -1.0f, 1.0f)));
-    return glm::length(offset) < kAutoCaptureDistance && glm::dot(offset, axis) > 0.0f
+    return level().autoCapture && glm::length(offset) < level().autoCaptureDistance && glm::dot(offset, axis) > 0.0f
         && alignment < kAutoCaptureMaxAngleDegrees;
 }
 
@@ -621,19 +730,29 @@ void Game::dockPod()
 
 void Game::updateEva(float deltaSeconds)
 {
-    const SceneNode& panel = station_->repairPanel();
-    eva_.update(input_, deltaSeconds, panel.position(), mission_.isRepaired());
+    std::vector<glm::vec3> panelPositions;
+    std::vector<bool> panelRepaired;
+    for (int i = 0; i < station_->repairPanelCount(); ++i) {
+        panelPositions.push_back(station_->repairPanel(i).position());
+        panelRepaired.push_back(station_->isPanelRepaired(i));
+    }
+    eva_.update(input_, deltaSeconds, panelPositions, panelRepaired);
     mission_.updateEva(deltaSeconds);
     eva_.applyToCamera(camera_, station_->deck());
     pod_->node().setVisible(true);
 
     if (eva_.repairJustCompleted()) {
         mission_.markRepaired();
-        station_->setPanelRepaired(true);
-        station_->setAlarmActive(false);
+        station_->setPanelRepaired(eva_.repairJustCompletedIndex(), true);
         audio_.playOneShot(Sound::RepairComplete, 1.0f);
-        showBanner("Panel repaired. Life support restored!", 3.0f);
-        winDelaySeconds_ = kWinDelaySeconds;
+        if (mission_.isRepaired()) {
+            station_->setAlarmActive(false);
+            showBanner("All panels repaired. Life support restored!", 3.0f);
+            winDelaySeconds_ = kWinDelaySeconds;
+        } else {
+            const int remaining = mission_.repairsRequired() - mission_.repairsDone();
+            showBanner("Panel repaired. " + std::to_string(remaining) + " more to go.", 3.0f);
+        }
     }
     if (winDelaySeconds_ >= 0.0f) {
         winDelaySeconds_ -= deltaSeconds;
@@ -674,13 +793,25 @@ void Game::applyMenuAction(MenuAction action)
     switch (action) {
     case MenuAction::Start:
     case MenuAction::Restart:
-        resetMission();
-        changeState(GameState::Flight);
+        startLevel(currentLevel_);
+        break;
+    case MenuAction::LevelSelect:
+        showLevelSelect_ = true;
+        break;
+    case MenuAction::Back:
+        showLevelSelect_ = false;
+        break;
+    case MenuAction::StartLevel:
+        startLevel(menu_.selectedLevel());
+        break;
+    case MenuAction::NextLevel:
+        startLevel(currentLevel_ + 1);
         break;
     case MenuAction::Resume:
         stateMachine_.setPaused(false);
         break;
     case MenuAction::MainMenu:
+        showLevelSelect_ = false;
         changeState(GameState::Menu);
         break;
     case MenuAction::Quit:
@@ -694,15 +825,16 @@ void Game::applyMenuAction(MenuAction action)
 Lighting Game::buildLighting() const
 {
     Lighting lighting;
-    if (!renderSettings_.sunLightEnabled) {
+    if (!renderSettings_.sunLightEnabled || level().nightSide) {
         lighting.sun.intensity = 0.0f;
-        lighting.fillColor = glm::vec3(0.0f);
+        lighting.fillColor = level().nightSide && renderSettings_.sunLightEnabled ? kNightFillColor : glm::vec3(0.0f);
     }
     if (renderSettings_.pointLightsEnabled) {
         station_->appendLights(lighting.pointLights);
         const GameState state = stateMachine_.current();
         if (state == GameState::Flight || state == GameState::Docking) {
-            lighting.pointLights.push_back({pod_->worldPosition() + pod_->forward() * 4.0f, {0.9f, 0.95f, 1.0f}, 1.2f, 45.0f});
+            const float podLightIntensity = level().nightSide ? kNightPodLightIntensity : 1.2f;
+            lighting.pointLights.push_back({pod_->worldPosition() + pod_->forward() * 4.0f, {0.9f, 0.95f, 1.0f}, podLightIntensity, 45.0f});
         }
         if (state == GameState::Eva && eva_.isRepairing()) {
             const glm::vec3 tip = glm::vec3(eva_.toolWorldMatrix(station_->deck(), timer_.elapsedSeconds())
@@ -890,6 +1022,17 @@ HudData Game::buildHudData() const
         }
     }
     data.leavingMissionArea = glm::length(pod_->worldPosition()) > kMissionAreaWarningRadius;
+    data.levelName = level().name;
+    data.fuelLimited = !pod_->hasUnlimitedFuel();
+    data.fuelFraction = pod_->fuelFraction();
+    data.outOfFuel = pod_->isOutOfFuel();
+    data.safeSpeed = data.distanceToPort < kNearStationDistance ? kNearStationSafeSpeed : kCruiseSafeSpeed;
+    const bool flying = (data.state == GameState::Flight || data.state == GameState::Docking) && !docked_;
+    data.showBrakeHint = flying && !autoCaptureActive_ && data.speed > data.safeSpeed * kBrakeHintSpeedFactor;
+    data.tutorialText = tutorialPrompt();
+    data.repairsDone = mission_.repairsDone();
+    data.repairsRequired = mission_.repairsRequired();
+    data.autoCaptureAvailable = level().autoCapture;
     data.precisionThrust = input_.isKeyDown(GLFW_KEY_LEFT_SHIFT) || input_.isKeyDown(GLFW_KEY_RIGHT_SHIFT);
     data.lifeSupportSeconds = mission_.lifeSupportSeconds();
     data.lifeSupportFraction = mission_.lifeSupportFraction();
@@ -945,20 +1088,11 @@ void Game::renderUi()
     MenuAction action = MenuAction::None;
     switch (stateMachine_.current()) {
     case GameState::Menu:
-        action = menu_.drawMainMenu(audio_.isAvailable());
+        action = showLevelSelect_ ? menu_.drawLevelSelect(progress_) : menu_.drawMainMenu(audio_.isAvailable());
         break;
     case GameState::Win:
     case GameState::Lose: {
-        MissionSummary summary;
-        summary.won = stateMachine_.current() == GameState::Win;
-        summary.message = summary.won ? "The hull panel is sealed and the station's life support is stable. Great flying!"
-                                      : mission_.lossMessage();
-        summary.missionSeconds = mission_.missionSeconds();
-        summary.hullFraction = pod_->hullFraction();
-        summary.impacts = mission_.impactCount();
-        summary.lifeSupportLeftSeconds = mission_.lifeSupportSeconds();
-        summary.dockingContactSpeed = dockingContactSpeed_;
-        action = menu_.drawEndScreen(summary);
+        action = menu_.drawEndScreen(buildMissionSummary());
         break;
     }
     default: {

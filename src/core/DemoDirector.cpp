@@ -303,8 +303,7 @@ void DemoDirector::flyPod(const DemoSnapshot& snapshot, DemoCommands& commands) 
 
     const glm::vec3 rollAxis = -snapshot.podForward;
     const float rollError = signedAngleAbout(snapshot.podUp, snapshot.dockingUp, rollAxis);
-    const float desiredRollRate = std::clamp(rollError * kRollGain, -kMaxRollRate, kMaxRollRate)
-        + snapshot.stationSpinRadiansPerSecond * glm::dot(axis, rollAxis);
+    const float desiredRollRate = std::clamp(rollError * kRollGain, -kMaxRollRate, kMaxRollRate);
     const float rollRate = glm::dot(snapshot.podAngularVelocity, rollAxis);
     if (rollRate < desiredRollRate - kRollRateDeadband) {
         commands.keysDown.push_back(GLFW_KEY_Q);

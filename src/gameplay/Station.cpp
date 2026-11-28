@@ -187,6 +187,7 @@ void Station::reset()
     setPanelRepaired(false);
     root_->setRotation(rotationAboutZ(spinAngleDegrees_));
     updateArm(0.0f);
+    holdPortSteady();
     updateClamps(0.0f);
 }
 
@@ -195,6 +196,7 @@ void Station::update(float deltaSeconds, double elapsedSeconds)
     spinAngleDegrees_ = std::fmod(spinAngleDegrees_ + kSpinDegreesPerSecond * deltaSeconds, 360.0f);
     root_->setRotation(rotationAboutZ(spinAngleDegrees_));
     updateArm(deltaSeconds);
+    holdPortSteady();
     updateClamps(deltaSeconds);
     updateLights(elapsedSeconds);
 }
@@ -204,6 +206,11 @@ void Station::updateArm(float deltaSeconds)
     const float target = armDeployed_ ? kArmDeployedDegrees : kArmStowedDegrees;
     armAngleDegrees_ = approach(armAngleDegrees_, target, kArmDegreesPerSecond * deltaSeconds);
     arm_->setRotation(rotationAboutX(armAngleDegrees_));
+}
+
+void Station::holdPortSteady()
+{
+    port_->setRotation(rotationAboutZ(-spinAngleDegrees_));
 }
 
 void Station::updateClamps(float deltaSeconds)
@@ -326,7 +333,7 @@ glm::vec3 Station::approachTargetWorld() const
 
 glm::vec3 Station::approachUpWorld() const
 {
-    return root_->localToWorldDirection({0.0f, 1.0f, 0.0f});
+    return root_->localToWorldDirection(rotationAboutZ(-spinAngleDegrees_) * glm::vec3(0.0f, 1.0f, 0.0f));
 }
 
 glm::mat4 Station::dockedPodLocalTransform() const

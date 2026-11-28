@@ -59,6 +59,8 @@ private:
     void update(float deltaSeconds);
     void updateFlight(float deltaSeconds);
     void updateDocking(float deltaSeconds);
+    bool isInAutoCaptureZone() const;
+    void guidePodIntoPort(float deltaSeconds);
     void updateEva(float deltaSeconds);
     void updateCinematicCamera(float deltaSeconds);
     void updateAudio();
@@ -132,6 +134,7 @@ private:
     bool docked_ = false;
     float dockedSeconds_ = 0.0f;
     float dockingContactSpeed_ = -1.0f;
+    bool autoCaptureActive_ = false;
     float winDelaySeconds_ = -1.0f;
     float damageFlash_ = 0.0f;
     float lastLockToneStep_ = 0.0f;

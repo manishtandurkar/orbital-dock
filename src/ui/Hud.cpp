@@ -180,7 +180,7 @@ void Hud::drawNavigation(const HudData& data) const
     ImDrawList* drawList = ImGui::GetForegroundDrawList();
     const ImU32 color = toColor(kAccent, 0.9f);
     char label[48];
-    std::snprintf(label, sizeof(label), "STATION %.0f m", data.distanceToPort);
+    std::snprintf(label, sizeof(label), "APPROACH %.0f m", data.distanceToApproachGate);
     if (data.navigationMarker.visible) {
         const ImVec2 centre(data.navigationMarker.position.x, data.navigationMarker.position.y);
         const float size = 12.0f;

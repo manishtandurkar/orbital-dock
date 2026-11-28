@@ -23,7 +23,6 @@ struct DemoSnapshot {
     glm::vec3 dockingTarget{0.0f};
     glm::vec3 dockingAxis{0.0f, 0.0f, 1.0f};
     glm::vec3 dockingUp{0.0f, 1.0f, 0.0f};
-    float stationSpinRadiansPerSecond = 0.0f;
     int closingDebris = 0;
     bool debrisAhead = false;
     glm::vec3 debrisAheadPosition{0.0f};

@@ -27,7 +27,7 @@ Six milestones, each committed and pushed on branch `feature/core-gameplay`:
 - M1 engine skeleton: `Window`, `Input` (polled state + GLFW key callback latch so quick taps register), `Timer`, `GameStateMachine`, `Shader`, `Mesh`, `Camera`, `gldebug::checkErrors`.
 - M2 rendering: Assimp `Model` + `ModelLibrary`, `Texture`, `Cubemap` starfield skybox, Blinn-Phong (`assets/shaders/blinn_phong.*`) with 1 sun + up to 8 point lights (tone mapping now lives in the post-process pass), `DebugLines`, `SceneNode` hierarchy with reparenting.
 - M3 flight: `Pod` thrusters (W/S, A/D yaw, Q/E roll, R/F up/down, mouse pitch/yaw, Space brake), `DebrisField` (72 pieces, drifting/tumbling/despawned, a "hunter" piece aimed at the pod every 7 s), `CollisionResolver` (sphere-sphere, sphere-AABB in each station part's local space, impulse response, hull damage), `ChaseCamera` with screen shake and V toggles cockpit view.
-- M4 docking: `Station` spins about Z at 3 deg/s; docking arm folds out (-75 deg to 0) when the docking zone (90 m) is entered; `DockingCheck` (distance 1.5 m, rel speed 1.2 m/s, alignment 10 deg, roll 15 deg, hold 1 s). With Tab assist on, the pod's angular damping matches the station spin so roll stays aligned. On lock the pod is reparented under the port node and 4 clamps close.
+- M4 docking: `Station` spins about Z at 3 deg/s; docking arm folds out (-75 deg to 0) when the docking zone (90 m) is entered; `DockingCheck` (distance 1.5 m, rel speed 1.2 m/s, alignment 10 deg, roll 15 deg, hold 1 s). The docking port is despun (counter-rotates against the station spin, `Station::holdPortSteady`), so it always points the same way and needs no roll matching. On lock the pod is reparented under the port node and 4 clamps close.
 - M5 EVA: `EvaController` first-person walk on the deck on top of the hub (station-local, so it rotates with the station), hold E for 2 s at the damaged panel, 120 s life support (`Mission`). Win/Lose screens.
 - M6 (partial): ImGui `Hud`, `Menu` (main, pause, end), `AudioEngine` (miniaudio, 8 placeholder WAVs in `assets/audio`, disables itself without a device).
 - Particles (`render/ParticleSystem`, additive point sprites): impact sparks, damaged-panel sparks, repair-arc sparks, engine exhaust, docking puff.
@@ -69,7 +69,7 @@ Six milestones, each committed and pushed on branch `feature/core-gameplay`:
 - macOS: compiles and launches (Apple clang 21, CMake 4.4, branch `fix/macos-build`). The fix: Assimp's bundled zlib fails to compile against the new macOS SDK (`fdopen` macro clash in `zutil.h`), so on Apple `ASSIMP_BUILD_ZLIB` is OFF and the system zlib is used. The full checklist below (gameplay, sound, FPS) still needs a manual run on the Mac.
 - Windows: builds and runs on the Windows laptop (tested by a teammate on their laptop, 2026-11-09).
 - Difficulty eased 2026-11-09 after a Mac playtest felt too hard: docking tolerance 2.5 m, 2.0 m/s, 20 deg align, 30 deg roll, 0.5 s hold; soft capture under 3 m/s; max impact damage 12; 48 debris, hunter every 15 s; 120 s life support; 2 s repair, interact reach 3.5 m and 50 deg cone. Autopilot `--demo` still wins. Optional: re-record the demo video including EVA and the win screen.
-- Merge `feature/core-gameplay` into `main` once both laptops build and run it.
+- 2026-11-28: teammate's `enhancements` branch merged into `main` (487e3ed): F1 graphics-pipeline toggles, F3 cycles Off / VR side-by-side / red-cyan anaglyph, 250 m HUD radar, debrief docking speed and pilot rating, number keys 1-5 alias F1-F4/F11. Docking port made despun so it no longer rotates. Docking made much easier with auto-capture: within 35 m in front of the deployed port and facing it within 70 deg, `Game::guidePodIntoPort` takes over (player thrust ignored), blends the pod's velocity smoothly into a guided glide (centre on the axis, slow down near the port) and turns it to the docked orientation. The HUD nav marker now points at an APPROACH gate 25 m out on the port axis instead of the station, because a recorded playtest showed players flying at the station from the wrong side and overshooting.
 
 ### Notes
 - An old remote branch `claude/magical-cannon-9rcwph` points at the same commit; it could not be deleted from the cloud session and can be deleted on GitHub.
@@ -103,7 +103,7 @@ build\Release\orbital_dock.exe
 ### 4. What to check (same list on both laptops)
 1. Window opens, main menu shows the station, planet and stars. Controls button expands the list.
 2. Start Mission: fly with W, mouse look, A/D, Q/E, R/F, Space brake, V cockpit view. Debris hits shake the screen and cost hull. Sound plays (thrusters, impacts, ambient hum).
-3. Follow the STATION marker; inside 90 m the arm unfolds and the docking computer appears. Line up and push in gently with Shift + W. Shortcut for rehearsals: F1 then F2 jumps to the approach.
+3. Follow the APPROACH marker; inside 90 m the arm unfolds and the docking computer appears. Line up and push in gently with Shift + W. Shortcut for rehearsals: F1 then F2 jumps to the approach.
 4. Clamps lock, then EVA: walk with WASD to the sparking panel, hold E for 2 s. Mission Complete screen.
 5. Lose paths: F1 then F4 four times (hull destroyed), wait out the 120 s oxygen in EVA, or fly more than 800 m away.
 6. Esc pause menu: Resume, Restart, Main Menu, Quit. F3 stereo, F11 fullscreen, F1 shows FPS (target 60).

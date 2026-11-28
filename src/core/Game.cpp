@@ -40,6 +40,14 @@ constexpr float kCinematicDegreesPerSecond = 5.0f;
 constexpr float kAxisGuideLength = 70.0f;
 constexpr float kBannerFadeSeconds = 0.8f;
 constexpr float kDebugApproachDistance = 20.0f;
+constexpr float kAutoCaptureDistance = 35.0f;
+constexpr float kAutoCaptureMaxAngleDegrees = 70.0f;
+constexpr float kAutoCaptureSlideSpeed = 3.0f;
+constexpr float kAutoCaptureSlowdownRate = 0.5f;
+constexpr float kAutoCaptureLateralRate = 0.6f;
+constexpr float kAutoCaptureBlendRate = 1.5f;
+constexpr float kAutoCaptureTurnRate = 1.5f;
+constexpr float kApproachGateDistance = 25.0f;
 constexpr glm::vec3 kPlanetPosition{-300.0f, -2400.0f, -2500.0f};
 constexpr float kPlanetRadius = 2000.0f;
 constexpr float kPlanetSpinDegreesPerSecond = 0.4f;
@@ -189,7 +197,6 @@ DemoSnapshot Game::buildDemoSnapshot() const
     snapshot.dockingTarget = station_->approachTargetWorld();
     snapshot.dockingAxis = station_->spinAxisWorld();
     snapshot.dockingUp = station_->approachUpWorld();
-    snapshot.stationSpinRadiansPerSecond = station_->spinRadiansPerSecond();
     snapshot.closingDebris = debris_->countClosingOn(pod_->position(), pod_->velocity(), kProximityWarningDistance);
     float nearestAhead = kDemoDebrisSearchMetres;
     for (const Debris& debris : debris_->pieces()) {
@@ -328,6 +335,7 @@ void Game::resetMission()
     docked_ = false;
     dockedSeconds_ = 0.0f;
     dockingContactSpeed_ = -1.0f;
+    autoCaptureActive_ = false;
     winDelaySeconds_ = -1.0f;
     damageFlash_ = 0.0f;
     panelSparkCooldown_ = 0.0f;
@@ -441,10 +449,8 @@ void Game::updateCursorCapture()
 void Game::updateFlight(float deltaSeconds)
 {
     const bool inDocking = stateMachine_.current() == GameState::Docking;
-    const PodControls controls = docked_ ? PodControls{} : PodControls::fromInput(input_);
-    const glm::vec3 matchSpin = inDocking && alignmentAssist_ ? station_->spinAxisWorld() * station_->spinRadiansPerSecond()
-                                                              : glm::vec3(0.0f);
-    pod_->update(controls, deltaSeconds, matchSpin);
+    const PodControls controls = docked_ || autoCaptureActive_ ? PodControls{} : PodControls::fromInput(input_);
+    pod_->update(controls, deltaSeconds, glm::vec3(0.0f));
     debris_->update(deltaSeconds, pod_->position(), pod_->velocity(), pod_->forward(), !inDocking);
     mission_.updateFlight(deltaSeconds);
     handleImpacts();
@@ -534,6 +540,10 @@ void Game::updateDocking(float deltaSeconds)
         return;
     }
 
+    if (station_->isArmDeployed() && (autoCaptureActive_ || isInAutoCaptureZone())) {
+        guidePodIntoPort(deltaSeconds);
+    }
+
     DockingInputs inputs;
     inputs.podPosition = pod_->position();
     inputs.podVelocity = pod_->velocity();
@@ -557,6 +567,34 @@ void Game::updateDocking(float deltaSeconds)
     if (dockingStatus_.locked) {
         dockPod();
     }
+}
+
+bool Game::isInAutoCaptureZone() const
+{
+    const glm::vec3 axis = station_->dockingAxisWorld();
+    const glm::vec3 offset = pod_->position() - station_->dockingTargetWorld();
+    const float alignment = glm::degrees(std::acos(std::clamp(glm::dot(pod_->forward(), -axis), -1.0f, 1.0f)));
+    return glm::length(offset) < kAutoCaptureDistance && glm::dot(offset, axis) > 0.0f
+        && alignment < kAutoCaptureMaxAngleDegrees;
+}
+
+void Game::guidePodIntoPort(float deltaSeconds)
+{
+    if (!autoCaptureActive_) {
+        autoCaptureActive_ = true;
+        showBanner("Docking computer engaged. Hands off.", 3.0f);
+    }
+    const glm::vec3 axis = station_->dockingAxisWorld();
+    const glm::vec3 offset = pod_->position() - station_->dockingTargetWorld();
+    const float axial = glm::dot(offset, axis);
+    const glm::vec3 lateral = offset - axis * axial;
+    const float slideSpeed = std::clamp(axial * kAutoCaptureSlowdownRate, 0.0f, kAutoCaptureSlideSpeed);
+    const glm::vec3 guidedVelocity = -axis * slideSpeed - lateral * kAutoCaptureLateralRate;
+    const glm::vec3 velocity = glm::mix(pod_->velocity(), guidedVelocity, 1.0f - std::exp(-kAutoCaptureBlendRate * deltaSeconds));
+    const glm::quat docked = glm::quatLookAt(-axis, station_->dockingUpWorld());
+    const float turn = 1.0f - std::exp(-kAutoCaptureTurnRate * deltaSeconds);
+    pod_->placeAt(pod_->position(), glm::slerp(pod_->orientation(), docked, turn));
+    pod_->applyImpulse(velocity);
 }
 
 void Game::dockPod()
@@ -840,9 +878,11 @@ HudData Game::buildHudData() const
     data.docked = docked_;
     data.portMarker = projectToScreen(station_->dockingTargetWorld());
     data.boresightMarker = projectToScreen(pod_->worldPosition() + pod_->forward() * std::max(data.distanceToPort, 5.0f));
-    data.navigationMarker = data.portMarker;
+    const glm::vec3 approachGate = station_->approachTargetWorld() + station_->spinAxisWorld() * kApproachGateDistance;
+    data.distanceToApproachGate = glm::distance(pod_->worldPosition(), approachGate);
+    data.navigationMarker = projectToScreen(approachGate);
     if (!data.navigationMarker.visible) {
-        const glm::vec3 viewSpace = glm::vec3(camera_.viewMatrix() * glm::vec4(station_->dockingTargetWorld(), 1.0f));
+        const glm::vec3 viewSpace = glm::vec3(camera_.viewMatrix() * glm::vec4(approachGate, 1.0f));
         const glm::vec2 screenDirection(viewSpace.x, -viewSpace.y);
         data.navigationArrowVisible = glm::length(screenDirection) > 1e-3f;
         if (data.navigationArrowVisible) {

@@ -36,6 +36,7 @@ struct HudData {
     ScreenMarker navigationMarker;
     bool navigationArrowVisible = false;
     glm::vec2 navigationArrowDirection{0.0f, -1.0f};
+    float distanceToApproachGate = 0.0f;
     bool precisionThrust = false;
     bool stereo = false;
     std::string stereoLabel = "Off";

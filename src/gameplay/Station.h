@@ -61,6 +61,7 @@ private:
     void buildHierarchy(ModelLibrary& models);
     void buildColliders();
     void updateArm(float deltaSeconds);
+    void holdPortSteady();
     void updateClamps(float deltaSeconds);
     void updateLights(double elapsedSeconds);
 
